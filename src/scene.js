@@ -2,16 +2,12 @@
 // the city of GitHub days. main.js decides which stop is shown;
 // this file flies there and reports what the visitor touched.
 import * as THREE from "three";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { createActs } from "./acts.js";
-import { CRTShader, bend, reach, tuneTube, unbend } from "./crt.js";
+import { bend, reach, tuneTube, unbend } from "./crt.js";
 import { extra } from "./extras.js";
 import { farCity, lampGround, pingRing } from "./far.js";
-import { Phosphor } from "./phosphor.js";
+import { createPace } from "./pace.js";
+import { createPicture } from "./picture.js";
 import { createPlate } from "./plate.js";
 import { createRunner } from "./runner.js";
 import { createSite } from "./site.js";
@@ -82,10 +78,13 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
 
   // ── renderer and scene ────────────────────────────────────────────────────
   const renderer = new THREE.WebGLRenderer({ canvas, powerPreference: "high-performance" });
+  // without a graphics card the processor would paint three frames a second: the plain page serves better
+  const about = renderer.getContext().getExtension("WEBGL_debug_renderer_info");
+  if (about && /swiftshader|llvmpipe|softpipe|basic render/i.test(renderer.getContext().getParameter(about.UNMASKED_RENDERER_WEBGL))) throw new Error("No graphics card");
   renderer.debug.checkShaderErrors = import.meta.env.DEV; // asking makes the browser wait for the compiler
   // beyond some four million pixels a big sharp screen costs speed and shows no more
   const sharpest = () => Math.max(1, Math.min(window.devicePixelRatio, 2, Math.sqrt(4.4e6 / (innerWidth * innerHeight))));
-  let slower = 0; // steps of resolution a weak device gave up
+  const pace = createPace(sharpest);
   let pixels = sharpest();
 
   const scene = new THREE.Scene();
@@ -349,9 +348,19 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
 
   const send = createSender(renderer);
 
+  /** The second pair of screenshots: loaded for the product in front, and a little ahead for the next one. */
+  function nextShots(i) {
+    const { leaf } = panels[i];
+    if (leaf.asked || leaf.maps.length !== 1 || !extra.slides || calm) return;
+    leaf.asked = true;
+    const { maps } = leaf;
+    drawShots(products[i], SCREEN.w < SCREEN.h, pairsOf(products[i])[1])
+      .then((map) => leaf.maps === maps && maps.push(send(map))) // or the screen was drawn anew meanwhile
+      .catch(console.warn);
+  }
+
   /** The screen in front shows its next screenshots: code runs down over them and
-   * leaves the others, or they fall apart into big pixels and come out of those.
-   * The second pair is only loaded when somebody stays long enough to see it. */
+   * leaves the others, or they fall apart into big pixels and come out of those. */
   function turnPages(panel, i, own, dt) {
     const { leaf, blocks } = panel;
     const turn = () => {
@@ -367,18 +376,12 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
         blocks[1].value = Math.max(1, Math.round(34 ** (1 - Math.abs(leaf.part * 2 - 1) ** 1.6)));
       }
     }
-    if (!own || !extra.slides || calm || panel.open < 1) {
-      leaf.at = now + knobs.slideEvery;
+    if (!own || !extra.slides || calm) {
+      leaf.at = now + knobs.slideFirst;
       return;
     }
-    if (!leaf.asked && leaf.maps.length === 1 && now > leaf.at - knobs.slideEvery + 0.8) {
-      leaf.asked = true;
-      const { maps } = leaf;
-      drawShots(products[i], SCREEN.w < SCREEN.h, pairsOf(products[i])[1])
-        .then((map) => leaf.maps === maps && maps.push(send(map))) // or the screen was drawn anew meanwhile
-        .catch(console.warn);
-    }
-    if (now < leaf.at || leaf.maps.length < 2) return;
+    nextShots(i);
+    if (now < leaf.at || panel.open < 1 || leaf.maps.length < 2) return;
     Object.assign(leaf, { at: now + knobs.slideEvery + 0.9, part: 0, poured: extra.cipher });
     if (!leaf.poured) return;
     const across = knobs.cipherCells * (street ? 0.62 : 1);
@@ -396,13 +399,12 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
         batch.map(async (i) => {
           try {
             const maps = (await drawScreen(products[i], SCREEN.w < SCREEN.h, extra.poster)).map(send);
-            const { glass, shots, leaf, front } = panels[i];
+            const { glass, shots, leaf } = panels[i];
             for (const old of [glass.map, ...leaf.maps]) old?.dispose();
             [glass.map, shots.map] = maps;
             glass.needsUpdate = shots.needsUpdate = true;
             Object.assign(leaf, { maps: [maps[1]], n: 0, asked: false, part: 1 });
             leaf.pour.uPour.value = 1;
-            front.visible = true;
           } catch (error) {
             console.warn(error); // the frame stays, the card has all the links
           }
@@ -466,6 +468,7 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
   function present(panel, delay = 0) {
     const seq = ++panel.placeSeq;
     settle(panel, street ? "street" : "sky");
+    panel.leaf.at = now + delay + knobs.slideFirst;
     Object.assign(panel, { lock: 0, power: 0, on: false, open: 0, rise: 0 });
     if (!calm) panel.noise.value = 1;
     power(panel, true, delay + 0.42);
@@ -856,45 +859,72 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
   }
 
   // ── bloom and the tube ────────────────────────────────────────────────────
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }));
-  // tight radius, high threshold: the glow hugs the geometry instead of
-  // smearing across neighbouring towers
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), knobs.bloom, knobs.bloomSize, knobs.bloomFrom);
-  const tube = new ShaderPass(CRTShader);
-  const afterglow = new Phosphor();
-  let weak = false; // a device that cannot afford the afterglow
-  composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(bloom);
-  composer.addPass(afterglow);
-  composer.addPass(tube);
-  composer.addPass(new OutputPass());
+  const picture = createPicture(renderer);
+  const { bloom, uniforms: glass } = picture;
 
   function resize() {
-    pixels = Math.max(1, sharpest() - slower) * knobs.sharp;
+    pixels = pace.pixels * knobs.sharp;
     renderer.setPixelRatio(pixels);
     renderer.setSize(innerWidth, innerHeight, false);
-    composer.setPixelRatio(pixels);
-    composer.setSize(innerWidth, innerHeight);
-    tube.uniforms.uRes.value.set(innerWidth, innerHeight);
-    tube.uniforms.uTexel.value.set(1 / (innerWidth * pixels), 1 / (innerHeight * pixels));
+    picture.setSize(canvas.width, canvas.height);
+    glass.uRes.value.set(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
   }
   resize();
 
   /** Compiles shaders off the main thread. The render target is part of their key. */
   function compile(what) {
-    renderer.setRenderTarget(composer.readBuffer);
+    renderer.setRenderTarget(picture.target);
     const ready = renderer.compileAsync(what, camera, scene);
     renderer.setRenderTarget(null);
     return ready;
   }
 
-  /** One frame behind the boot screen, so the first ones in sight do not stutter. */
+  /** The next frame; a page in the background gets none, so it does not wait for it. */
+  const painted = () => Promise.race([new Promise((resolve) => requestAnimationFrame(resolve)), new Promise((resolve) => setTimeout(resolve, 400))]);
+
+  /** Some frames behind the boot screen with everything in them, so that the
+   * first ones in sight find their programs and pictures on the card. */
   async function warmUp() {
-    await modelled;
     await compile(scene);
-    composer.render(0);
+    const hidden = [];
+    scene.traverse((part) => {
+      if (part.visible) return;
+      part.visible = true;
+      hidden.push(part);
+    });
+    symbols?.update({ renderer, camera, face, dt: 0, clock: 0, birth: 9, scattered: 0, ray: null });
+    for (let i = 0; i < 2; i++) {
+      paint(0);
+      await painted();
+    }
+    for (const part of hidden) part.visible = false;
+    const ms = cardTime();
+    if (ms > 160) throw new Error(`The graphics card is too slow: ${Math.round(ms)} ms`);
+    pace.begin(ms);
+    resize();
   }
+
+  /** How many milliseconds the graphics card works on one frame. Three are sent
+   * at once: what is left to wait for after that is the card, not the processor. */
+  function cardTime() {
+    const gl = renderer.getContext();
+    const dot = new Uint8Array(4);
+    let best = Infinity;
+    // the first rounds only wake it up
+    for (let round = 0; round < 4 && !(round > 1 && best > 60); round++) {
+      const from = performance.now();
+      for (let i = 0; i < 3; i++) paint(0);
+      const sent = performance.now();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot);
+      const waited = performance.now() - sent;
+      best = Math.min(best, waited < 2 ? 0 : (sent - from) / 4.5 + waited / 3);
+    }
+    if (import.meta.env.DEV || location.search.includes("tune")) console.info(`a frame takes the card ${best.toFixed(1)} ms`);
+    return best;
+  }
+
+  const paint = (dt) => picture.render(scene, camera, dt, { afterglow: extra.phosphor && !calm && pace.trace, neon: pace.glow });
 
   // ── framing: every stop fills whatever the HUD leaves free ────────────────
   let free = { left: 0, top: 0, width: innerWidth, height: innerHeight };
@@ -1030,7 +1060,10 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     panels.forEach((panel, i) => {
       const own = product && stop.product === i;
       // in the ring the others go dark; along the street they wait for the visitor
-      if (own) return present(panel, late);
+      if (own) {
+        tween({ delay: 3.4, dur: 0.01, update: () => {}, done: () => stop === next && nextShots((i + 1) % panels.length) });
+        return present(panel, late);
+      }
       if (hanging()) return panel.place === "map" && panel.on ? undefined : toMap(panel, i);
       if (panel.place === "sky" || panel.place === "map") return toRing(panel);
       power(panel, stop.kind !== "activity" && (street || !product), i * 0.08);
@@ -1097,7 +1130,12 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     if (!births.group.visible) return -1;
     aim(x, y);
     const plates = births.marks.map((mark) => mark.label).filter((label) => label.material.opacity > 0.4);
-    return ray.intersectObjects(plates, false)[0]?.object.userData.index ?? -1;
+    const plate = ray.intersectObjects(plates, false)[0]?.object;
+    if (!plate) return -1;
+    // a screen that stands nearer covers it
+    const { index } = plate.userData;
+    const front = ray.intersectObjects(panels.filter((panel, i) => i !== index && panel.on && panel.place === "map").map((panel) => panel.screen), false);
+    return front.some(({ object }) => object.renderOrder > plate.renderOrder) ? -1 : index;
   };
   /** The pointer is on the head; what hangs behind it cannot be touched through it. */
   const headUnder = (x, y) => {
@@ -1253,25 +1291,29 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     canvas.style.cursor = near ? "zoom-out" : building ? "zoom-in" : plate || over >= 0 ? "pointer" : stop.kind === "activity" ? "grab" : "crosshair";
   }
 
+  /** Over the city everything that can be read is painted from far to near: a
+   * plate never lies over a screen that stands in front of it. */
+  const boards = [...panels.map(({ body }, i) => ({ parts: [births.marks[i].label, ...body.children], at: births.marks[i].label })), { parts: [site.board], at: site.board }];
+  let piled = false;
+  function pile() {
+    const over = panels.some(({ place }) => place === "map");
+    if (!over && !piled) return;
+    piled = over;
+    for (const board of boards) board.far = board.at.position.distanceTo(camera.position);
+    boards.sort((a, b) => b.far - a.far);
+    boards.forEach(({ parts }, n) => parts.forEach((part) => (part.renderOrder = over ? 5 + n * 0.1 : part.isSprite ? 5 : 0)));
+  }
+
   // ── frame loop ────────────────────────────────────────────────────────────
   const clock = new THREE.Clock(false);
   const mix = (dt, speed) => (calm ? 1 : 1 - Math.exp(-dt * speed));
-  const slow = { sum: 0, n: 0, from: Infinity };
+  let watched = Infinity; // from then on the speed is watched
 
-  /** Weak devices first lose resolution, then the glow, but never the speed. */
+  /** A device that is too slow loses some of the picture, but never the speed. */
   function watchSpeed(raw) {
-    if (now < slow.from || raw > 0.25) return;
-    slow.sum += raw;
-    if (++slow.n < 80) return;
-    const average = slow.sum / slow.n;
-    slow.sum = slow.n = 0;
-    if (average < (touch ? 0.036 : 0.024)) return; // 30 fps is what phones give in low power mode
-    if (pixels > 1) {
-      slower += 0.25;
-      resize();
-    } else if (!weak) weak = true;
-    else if (bloom.enabled) bloom.enabled = false;
-    else slow.from = Infinity;
+    if (now < watched || !pace.tick(raw)) return;
+    resize();
+    sizeSigns();
   }
 
   let storm = 0;
@@ -1288,7 +1330,11 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
   let scattered = 0; // how much of the head has fallen into the city
   let hushed = 0; // from above everything around the product steps back: 0 to 1
   let nextBurst = 4;
-  function frame() {
+  let drawn = 0;
+  function frame(time) {
+    // twice as many frames as anybody sees only make a phone hot
+    if (touch && time - drawn < 9.5) return;
+    drawn = time;
     const raw = clock.getDelta();
     const dt = Math.min(raw, 0.05);
     now += dt;
@@ -1399,6 +1445,12 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
       // and step back a little for a screen that grows under the cursor
       panel.tick.move.uFly.value = (1 - panel.lock) * knobs.corners + (panel.hover - 1) * 2.4;
       panel.group.visible = panel.power > 0.002 || panel.tick.opacity > 0.01;
+      // what cannot be seen is not drawn: there are twenty such parts, and as many in the wet street
+      const [, , frame, tick] = panel.body.children;
+      panel.screen.visible = panel.glass.opacity > 0.002;
+      panel.front.visible = panel.screen.visible && panel.leaf.maps.length > 0;
+      frame.visible = panel.frame.opacity > 0.002;
+      tick.visible = panel.tick.opacity > 0.002;
       panel.hover += (panel.hoverTo - panel.hover) * mix(dt, 9);
       for (const block of panel.blocks) block.value = Math.max(1, Math.round(knobs.openFrom ** (panel.open - 1)));
       turnPages(panel, i, own, dt);
@@ -1438,6 +1490,8 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
         });
       }
     });
+
+    pile();
 
     // The closer the camera is to the city, the more of the picture its bright
     // faces take; easing the glow with distance keeps the edges readable.
@@ -1509,31 +1563,27 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     rainLight.value = (knobs.rain * (1 - hushed) + storm) * lit * (street ? 2 : 1);
     farLight.value = knobs.farLight * lit * lerp(1, knobs.farAbove, hushed);
     far.visible = extra.far && farLight.value > 0;
-    if (afterglow.enabled !== (extra.phosphor && !calm && !weak)) {
-      afterglow.enabled = !afterglow.enabled;
-      afterglow.empty = true;
-    }
-    afterglow.tail = knobs.glowTail;
-    afterglow.power = knobs.glowPower;
-    moteSize.value = (afterglow.enabled ? 2.5 : 9) * pixels;
-    tube.uniforms.uCrisp.value = extra.crisp ? knobs.crispness : 0;
-    tube.uniforms.uGlass.value = extra.glass ? knobs.glassShine : 0;
-    tube.uniforms.uMouse.value.lerp(mouse, mix(dt, 3));
+    picture.tail = knobs.glowTail;
+    picture.power = knobs.glowPower;
+    moteSize.value = (extra.phosphor && !calm && pace.trace ? 2.5 : 9) * pixels;
+    glass.uCrisp.value = extra.crisp ? knobs.crispness : 0;
+    glass.uGlass.value = extra.glass ? knobs.glassShine : 0;
+    glass.uMouse.value.lerp(mouse, mix(dt, 3));
     rings.forEach(([material, opacity]) => (material.opacity = Math.min(1, opacity * knobs.rings)));
     statics.uRest.value = knobs.glassNoise;
     statics.uBurst.value = knobs.glassBurst;
     bloom.radius = knobs.bloomSize;
     bloom.threshold = knobs.bloomFrom;
-    tuneTube(tube.uniforms);
+    tuneTube(glass);
 
     glitch = Math.max(0, glitch - dt * 2.2);
-    tube.uniforms.uTime.value = now % 600; // big numbers break the noise on phones
-    tube.uniforms.uGlitch.value = glitch;
-    composer.render(dt);
+    glass.uTime.value = now % 600; // big numbers break the noise on phones
+    glass.uGlitch.value = glitch;
+    paint(dt);
   }
 
-  /** The dive: called once, when the boot screen is gone. */
-  function start(first) {
+  /** The dive: called once. Resolves when the first frames are drawn: the slowest ones stay behind the boot screen. */
+  async function start(first) {
     clock.start();
     stop = first;
     reframe();
@@ -1569,7 +1619,9 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     });
     tween({ delay: raining ? 1.9 : 1.3, dur: 0.01, update: () => {}, done: growCity });
     tween({ delay: raining ? 3.4 : 2.5, dur: 0.01, update: () => {}, done: on.faced });
-    slow.from = now + 5;
+    tween({ delay: 5, dur: 0.01, update: () => {}, done: () => stop.kind !== "product" && nextShots(0) });
+    watched = now + 2;
+    for (let i = 0; i < 6; i++) await painted();
   }
 
   return {
@@ -1655,6 +1707,8 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
       return { x: (cx + 0.5) * innerWidth, y: (0.5 - cy) * innerHeight };
     },
     loadScreens,
+    /** Resolves when the head has come, or will not. */
+    modelled,
     warmUp,
     reframe,
     resize() {

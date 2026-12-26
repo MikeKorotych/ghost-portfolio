@@ -2,6 +2,7 @@
 // a picture of a few thousand pixels: four of them for every sign that the head
 // on the screen is made of. Lengths are centimetres, the middle is between the ears.
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const TAU = Math.PI * 2;
 const BLOCK = 2; // pixels of the picture along a side of a sign
@@ -252,12 +253,9 @@ export function createPortrait(data) {
   const paint = (shader) => new THREE.ShaderMaterial({ ...shader, uniforms, side: THREE.DoubleSide, forceSinglePass: true });
   const [wire, eye] = [paint(WIRE), paint(EYE)];
   root.add(new THREE.Mesh(skinOf(data), paint(SKIN)), new THREE.Mesh(hairOf(data), paint(STRAND)));
-  for (const part of glassesOf(data.glasses)) root.add(new THREE.Mesh(part, wire));
-  for (const [x, y, z, r] of data.eyes) {
-    // a cap of a sphere that looks along +z
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(r * 0.985, 14, 7, 0, TAU, 0, 1.15).rotateX(Math.PI / 2).translate(x, y, z), eye);
-    root.add(ball);
-  }
+  // caps of spheres that look along +z
+  const balls = data.eyes.map(([x, y, z, r]) => new THREE.SphereGeometry(r * 0.985, 14, 7, 0, TAU, 0, 1.15).rotateX(Math.PI / 2).translate(x, y, z));
+  root.add(new THREE.Mesh(mergeGeometries(glassesOf(data.glasses)), wire), new THREE.Mesh(mergeGeometries(balls), eye));
   for (const part of root.children) part.frustumCulled = false;
 
   const target = new THREE.WebGLRenderTarget(4, 4, { samples: 4, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });

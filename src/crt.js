@@ -71,15 +71,16 @@ export const CRTShader = {
       float wide = 1.0 + uCurve * 0.5;
       vec2 at = 0.5 + (uv - 0.5) / wide;
       float ab = (uFringe + uGlitch * 0.004) / wide;
+      vec3 here = texture2D(tDiffuse, at).rgb;
       vec3 col;
       col.r = texture2D(tDiffuse, at + vec2(ab, 0.0)).r;
-      col.g = texture2D(tDiffuse, at).g;
+      col.g = here.g;
       col.b = texture2D(tDiffuse, at - vec2(ab, 0.0)).b;
 
       if (uCrisp > 0.0) {
         vec3 around = texture2D(tDiffuse, at + vec2(uTexel.x, 0.0)).rgb + texture2D(tDiffuse, at - vec2(uTexel.x, 0.0)).rgb
           + texture2D(tDiffuse, at + vec2(0.0, uTexel.y)).rgb + texture2D(tDiffuse, at - vec2(0.0, uTexel.y)).rgb;
-        float detail = dot(texture2D(tDiffuse, at).rgb - around * 0.25, vec3(0.3, 0.5, 0.2));
+        float detail = dot(here - around * 0.25, vec3(0.3, 0.5, 0.2));
         col = max(vec3(0.0), col + clamp(detail * uCrisp, -0.35, 0.35));
       }
 
@@ -106,7 +107,8 @@ export const CRTShader = {
         col *= mix(1.0, 1.0 - smoothstep(-7.0, 0.5, rim), uGlass);
       }
 
-      gl_FragColor = vec4(col, 1.0);
+      gl_FragColor = vec4(max(col, 0.0), 1.0);
+      #include <colorspace_fragment>
     }
   `,
 };

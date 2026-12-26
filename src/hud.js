@@ -756,6 +756,14 @@ async function tune({ openTuner }) {
 
 const AWAY = 1100; // how far the eye of its perspective is, in pixels
 const plate = { near: 0, at: false, turn: 0 };
+const shaken = {};
+/** The browser looks through the whole page after such a change, so only when there is one. */
+function shake(name, value) {
+  const next = value.toFixed(1);
+  if (shaken[name] === next) return;
+  shaken[name] = next;
+  root.style.setProperty(name, next);
+}
 /** The scene draws the plate under the words, so it asks for its place in every frame. */
 function plateNow(mix, glitch) {
   if (!extra.pane) return null;
@@ -768,8 +776,8 @@ function plateNow(mix, glitch) {
     deck.style.transform = turn ? `perspective(${AWAY}px) rotateY(${-turn.toFixed(2)}deg)` : "";
   }
   // what shakes the tube shakes the words too
-  root.style.setProperty("--tube", (look.paneTube * (1 - 0.85 * plate.near) + Math.min(2, glitch * 1.8)).toFixed(2));
-  root.style.setProperty("--tube-all", (look.paneTube + Math.min(2, glitch * 1.8)).toFixed(2));
+  shake("--tube", look.paneTube * (1 - 0.85 * plate.near) + Math.min(2, glitch * 1.8));
+  shake("--tube-all", look.paneTube + Math.min(2, glitch * 1.8));
   // it turns around its right side, so that one stays where it is
   const { right, top, bottom } = deck.getBoundingClientRect();
   const [w, h] = [deck.offsetWidth, bottom - top];
@@ -796,16 +804,25 @@ function listenToCard() {
 
 // ── boot ─────────────────────────────────────────────────────────────────────
 
-/** Reads its lines at their own pace, but never ends before the scene is there. */
-async function boot(ready) {
+const PATIENCE = 12000; // a very slow line gets the scene with what has come by then
+
+/** Every line stands for something the site waits for: the next one comes when
+ * that is there, but not so fast that it could not be read. */
+async function boot(steps) {
   const skipped = new Promise((resolve) => ["pointerdown", "keydown"].forEach((name) => addEventListener(name, resolve, { once: true })));
+  const late = wait(PATIENCE);
+  for (const step of steps) step.catch(() => {}); // the first one that fails is heard below
+  await steps[0]; // without the scene there is nothing to show; the head of the page knows how long to wait
   for (const [i, text] of data.boot.entries()) {
-    if (i === data.boot.length - 1) await ready;
     $("#boot-text").textContent = text;
-    $("#boot-fill").style.width = `${((i + 1) / data.boot.length) * 100}%`;
-    await Promise.race([wait(calm ? 30 : 280), skipped]);
+    $("#boot-fill").style.width = `${((i + 0.5) / data.boot.length) * 100}%`;
+    await Promise.all([Promise.race([steps[i], late]), Promise.race([wait(calm ? 30 : 200), skipped])]);
   }
+  $("#boot-fill").style.width = "100%";
 }
+
+/** The letters that are painted into the scene. */
+const fontsOf = (family) => Promise.race([Promise.all(["Ab09", "Їж"].map((text) => document.fonts.load(`16px ${family}`, text))), wait(3000)]).catch(() => {});
 
 export async function start() {
   const linked = cards.findIndex((card) => card.id === location.hash.slice(1));
@@ -816,13 +833,14 @@ export async function start() {
   const author = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || new URLSearchParams(location.search).has("tune");
   const tuning = author ? import("./tune.js") : null;
 
-  const scene = import("./scene.js").then(async ({ createWorld }) => {
+  const { fontFamily } = getComputedStyle(document.body);
+  const scene = Promise.all([import("./scene.js"), fontsOf(fontFamily)]).then(async ([{ createWorld }]) => {
     (await tuning)?.restore();
     dress();
     world = createWorld({
       canvas: $("#scene"),
       products: data.products,
-      font: getComputedStyle(document.body).fontFamily,
+      font: fontFamily,
       calm,
       touch,
       layout,
@@ -842,12 +860,13 @@ export async function start() {
         plate: plateNow,
       },
     });
-    const first = Math.min(Math.max(0, productAt(at)), data.products.length - 1);
-    const screens = world.loadScreens(first).then(world.warmUp);
-    fetchCity().then(() => invited && extra.guest && visit(invited));
-    await Promise.race([screens, wait(2500)]);
   });
-  await boot(scene);
+  const screens = scene.then(() => world.loadScreens(Math.min(Math.max(0, productAt(at)), data.products.length - 1)));
+  const head = scene.then(() => world.modelled);
+  const days = scene.then(fetchCity);
+  days.then(() => invited && extra.guest && visit(invited)).catch(console.warn);
+  const year = Promise.race([days.catch(console.warn), wait(5000)]); // GitHub may take its time: then the towers grow later
+  await boot([scene, screens, head, year, Promise.all([screens, head, year]).then(() => world.warmUp())]);
   if (!root.classList.contains("live")) return; // it took too long, the page is plain by now
 
   cards.forEach((card, i) => (card.hidden = i !== at));
@@ -855,12 +874,13 @@ export async function start() {
   $(".step").hidden = false;
   mark();
   listen();
-  root.classList.add("ready");
+  // the first time all of this is painted takes a while, so that happens under a veil
+  root.classList.add("ready", "veiled");
   world.reframe(free());
-  world.start(scenery(at));
-
-  if (!upright && !touch) addCodes();
   if (tuning) await tune(await tuning);
+  await world.start(scenery(at));
+  root.classList.remove("veiled");
+  if (!upright && !touch) addCodes();
 
   const clock = $("#clock");
   const tick = () => (clock.textContent = new Date().toLocaleTimeString("en-GB"));

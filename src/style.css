@@ -531,18 +531,27 @@ html:not(.live) .in-scene {
   opacity: 1;
 }
 
-/* The HUD can be read from the first paint, long before the scene is there.
-   Until the scripts choose a card, the address does. */
-.live:not(.ready) .card:not([data-station="0"]) {
-  display: none;
+/* Until everything is there, only the line of the boot screen is seen. Then the
+   HUD comes up together with the scene. */
+.live:not(.ready) :is(.head, .corners, .deck, .stations, .foot) {
+  visibility: hidden;
 }
 
-.live:not(.ready) .deck .card:target {
-  display: block;
+.ready :is(.head, .corners, .deck, .stations, .foot) {
+  animation: arrive 0.8s backwards;
 }
 
-.live:not(.ready) .deck:has(:target) .card:not(:target) {
-  display: none;
+/* not quite 0, or the browser would leave the painting for later */
+.veiled #scene,
+.veiled :is(.head, .corners, .deck, .stations, .foot, .tuner-bar) {
+  opacity: 0.01;
+  animation: none;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
 }
 
 .live .head {
@@ -1121,17 +1130,16 @@ html:not(.no-scrub) .playing u::after {
 
 /* ---------- boot ---------- */
 
-/* in the place of the scene, between the head and the first card */
 .live .boot {
   position: absolute;
-  inset: calc(66px + env(safe-area-inset-top)) 0 calc(72px + min(58vh, 360px) + env(safe-area-inset-bottom));
+  inset: 0;
   display: grid;
   place-items: center;
   pointer-events: none;
-  transition: opacity 0.5s;
+  transition: opacity 0.4s;
 }
 
-.ready .boot {
+.ready:not(.veiled) .boot {
   opacity: 0;
 }
 
@@ -1325,10 +1333,6 @@ html:not(.no-scrub) .playing u::after {
     backdrop-filter: blur(var(--card-blur, 6px));
   }
 
-  .live .boot {
-    inset: 90px calc(var(--card) + var(--edge)) 90px 180px;
-  }
-
   .live .card {
     padding: 0 18px 20px;
   }
@@ -1520,10 +1524,6 @@ html:not(.no-scrub) .playing u::after {
 
   .playing {
     top: 58px;
-  }
-
-  .live .boot {
-    inset: 60px calc(var(--card) + 20px) 20px 140px;
   }
 
   .live .deck {
