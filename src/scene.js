@@ -885,9 +885,15 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
 
   /** Some frames behind the boot screen with everything in them, so that the
    * first ones in sight find their programs and pictures on the card. */
+  let begun = false; // the visitor sees the scene: what comes after that must not disturb it
+  let hidden = [];
+  const hide = () => {
+    for (const part of hidden) part.visible = false;
+    hidden = [];
+  };
   async function warmUp() {
     await compile(scene);
-    const hidden = [];
+    if (begun) return;
     scene.traverse((part) => {
       if (part.visible) return;
       part.visible = true;
@@ -897,8 +903,9 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     for (let i = 0; i < 2; i++) {
       paint(0);
       await painted();
+      if (begun) return;
     }
-    for (const part of hidden) part.visible = false;
+    hide();
     const ms = cardTime();
     if (ms > 160) throw new Error(`The graphics card is too slow: ${Math.round(ms)} ms`);
     pace.begin(ms);
@@ -1584,6 +1591,8 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
 
   /** The dive: called once. Resolves when the first frames are drawn: the slowest ones stay behind the boot screen. */
   async function start(first) {
+    begun = true;
+    hide();
     clock.start();
     stop = first;
     reframe();
