@@ -1,0 +1,218 @@
+.tuner-bar {
+  position: fixed;
+  z-index: 21;
+  left: calc(34px + env(safe-area-inset-left));
+  bottom: calc(26px + env(safe-area-inset-bottom));
+  display: flex;
+  gap: 8px;
+}
+
+.compare {
+  display: flex;
+  border: 1px solid var(--line);
+  background: rgb(3 12 10 / 0.95);
+}
+
+.compare button {
+  min-height: 38px;
+  padding: 0 11px;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font: 400 14px/1 var(--mono);
+  cursor: pointer;
+}
+
+.compare button[aria-pressed="true"] {
+  background: var(--phos);
+  color: #04120d;
+}
+
+.tuner h2 {
+  margin: 14px 0 6px;
+  font: inherit;
+  color: var(--dim);
+}
+
+.tuner fieldset {
+  margin: 10px 0 0;
+  border: 0;
+}
+
+.tuner legend {
+  padding: 4px 0;
+  color: var(--dim);
+}
+
+.extras.before .extra {
+  opacity: 0.45;
+}
+
+.extra .line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.extra .knob {
+  grid-template-columns: 124px 1fr 60px;
+  margin-left: 26px;
+}
+
+.extra.off .knob {
+  opacity: 0.4;
+}
+
+.extra label {
+  flex: 1;
+  display: flex;
+  gap: 9px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.extra input[type="checkbox"] {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+  accent-color: var(--phos);
+}
+
+.extra :is(b, small) {
+  display: block;
+  font-weight: 400;
+}
+
+.extra small {
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.extra .line > button {
+  flex: none;
+  width: 34px;
+  min-height: 32px;
+  margin-top: 4px;
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--phos);
+  cursor: pointer;
+}
+
+.extra .line > button:hover {
+  border-color: var(--phos);
+}
+
+.tuner-open {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--phos);
+  background: rgb(3 12 10 / 0.95);
+  color: var(--phos);
+  font: 400 14px/1 var(--mono);
+  cursor: pointer;
+}
+
+.tuner {
+  position: fixed;
+  z-index: 20;
+  left: calc(34px + env(safe-area-inset-left));
+  top: 90px;
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  width: min(372px, calc(100vw - 48px));
+  padding: 12px 14px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  background: rgb(3 12 10 / 0.95);
+  color: var(--ink);
+  font: 400 13px/1.4 var(--mono);
+  scrollbar-color: #1d6b4d transparent;
+  scrollbar-width: thin;
+}
+
+.tuner .bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tuner .bar button {
+  flex: 1 1 40%;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tuner .note {
+  margin: 8px 0;
+  color: var(--dim);
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.tuner summary {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  color: var(--phos);
+  cursor: pointer;
+}
+
+.knob {
+  display: grid;
+  grid-template-columns: 150px 1fr 64px;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
+
+.knob button {
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+}
+
+.knob.moved button {
+  color: var(--phos);
+}
+
+.knob input[type="range"] {
+  width: 100%;
+  accent-color: var(--phos);
+}
+
+.knob input[type="number"] {
+  width: 100%;
+  padding: 3px 4px;
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+}
+
+@media (max-width: 759px) {
+  .tuner-bar {
+    left: auto;
+    right: 12px;
+    top: calc(66px + env(safe-area-inset-top));
+    bottom: auto;
+  }
+  /* the upper half stays free, or nobody sees what a slider does */
+  .tuner {
+    left: 12px;
+    top: 52vh;
+    bottom: 12px;
+    width: calc(100vw - 24px);
+  }
+}

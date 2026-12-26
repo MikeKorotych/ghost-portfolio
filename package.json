@@ -6,9 +6,13 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test \"tests/*.test.js\"",
+    "snapshot": "node scripts/snapshot.mjs && node scripts/lines.mjs"
   },
   "dependencies": {
+    "@fontsource/iosevka": "^6.0.0",
+    "@fontsource/share-tech-mono": "^6.0.0",
     "three": "^0.172.0"
   },
   "devDependencies": {
