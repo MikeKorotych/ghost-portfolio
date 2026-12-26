@@ -95,6 +95,18 @@ for (const { lang, html } of pages) {
   });
 }
 
+test("the city opens only where the browser can draw and place it", () => {
+  const [code] = all(pages[0].html, /<script>([^<]*WebGL2RenderingContext[^<]*)<\/script>/g);
+  const opens = (webgl, translate) => {
+    const names = new Set();
+    const classList = { add: (name) => names.add(name), remove: (name) => names.delete(name), contains: (name) => names.has(name) };
+    const page = { documentElement: { classList, dataset: {} }, querySelector: () => null };
+    new Function("window", "document", "navigator", "CSS", "addEventListener", "setTimeout", code)(webgl ? { WebGL2RenderingContext: 1 } : {}, page, { userAgent: "" }, { supports: () => translate }, () => {}, () => {});
+    return names.has("live");
+  };
+  assert.deepEqual([opens(true, true), opens(false, true), opens(true, false)], [true, false, false]);
+});
+
 describe("texts", () => {
   /** "city.boot.0", "products.brain.line", …; counts of facts may differ. */
   const keys = (value, path = "") =>

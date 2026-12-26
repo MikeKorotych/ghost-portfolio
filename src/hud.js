@@ -779,10 +779,18 @@ function plateNow(mix, glitch) {
   const [up, down] = [-1, 1].map((side) => (top + bottom) / 2 + ((side * h) / 2) * far);
   return { corners: [[left, up], [right, top], [right, bottom], [left, down]], size: [w, h], near: plate.near, out: deck.classList.contains("out"), rim: extra.rim };
 }
+/** Whether the focus came from the keyboard. Safari before 15.4 cannot tell, and says so with an error. */
+function byKeyboard(node) {
+  try {
+    return node.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
 function listenToCard() {
   deck.addEventListener("pointerenter", ({ pointerType }) => (plate.at = pointerType === "mouse"));
   deck.addEventListener("pointerleave", () => (plate.at = false));
-  deck.addEventListener("focusin", ({ target }) => (plate.at = target.matches(":focus-visible")));
+  deck.addEventListener("focusin", ({ target }) => (plate.at = byKeyboard(target)));
   deck.addEventListener("focusout", () => (plate.at = false));
 }
 

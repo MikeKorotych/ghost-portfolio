@@ -179,14 +179,15 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
   const signed = () => symbols !== null && extra.symbols;
   /** The head of signs is bigger, its shoulders need room over the towers. */
   const seat = () => (signed() ? HUB.high : HUB.at);
-  /** At the first stop a sign takes as many pixels as the slider says, whatever the screen is. */
+  /** At the first stop a sign takes as many pixels as the slider says, but a
+   * small head keeps enough of them across to stay a face. */
   function sizeSigns() {
     if (!symbols) return;
     const { position, look: at } = framed(VIEWS.identity, free);
     const far = at.sub(position).normalize().dot(corner.copy(HUB.high).sub(position));
     const seen = (2 * Math.tan(degToRad(FOV / 2)) * far) / innerHeight; // a pixel of the page out there
     const coarse = pixels < 1.5 ? 1.35 : 1; // on a plain screen a small sign would be a blot
-    symbols.fit((knobs.symSize * coarse * seen) / (face.unit * neck.scale.x * knobs.symHead));
+    symbols.fit(knobs.symSize * Math.min(0.11, (coarse * seen) / (face.unit * neck.scale.x * knobs.symHead)));
   }
 
   // painted before the head, so no ring ever runs across the face

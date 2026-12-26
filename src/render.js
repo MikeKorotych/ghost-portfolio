@@ -36,11 +36,12 @@ function person(t) {
   return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
 }
 
-// The HUD needs WebGL and the scripts. If either is missing, or does not come
-// in time, the city stays a plain page: nothing on it exists only in 3D. A
+// The HUD needs WebGL, the scripts and `translate` on its own, which Chrome
+// knows since 104. If one is missing, or does not come in time, the city stays
+// a plain page: nothing on it exists only in 3D. A
 // browser that knows WebGL but cannot start it is caught later, in main.js:
 // trying it here would hold up the first paint for everybody else.
-const LIVE = `(function(){var d=document.documentElement.classList;function plain(){d.contains("ready")||d.remove("live")}if(!window.WebGL2RenderingContext)return;d.add("live");addEventListener("error",function(e){e.target.tagName==="SCRIPT"&&plain()},true);setTimeout(plain,20000)})()`;
+const LIVE = `(function(){var d=document.documentElement.classList;function plain(){d.contains("ready")||d.remove("live")}if(!window.WebGL2RenderingContext||!CSS.supports("translate","0"))return;d.add("live");addEventListener("error",function(e){e.target.tagName==="SCRIPT"&&plain()},true);setTimeout(plain,20000)})()`;
 
 export function renderPage(lang) {
   const t = texts[lang];

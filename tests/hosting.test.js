@@ -29,7 +29,7 @@ test("without Vercel the page forwards by itself and keeps the utm tags", () => 
 
 test("the browser code sticks to what the oldest supported Safari knows", () => {
   // the build lowers the syntax for safari15, but does not add missing methods
-  const newer = /\.(at|findLast|findLastIndex|toSorted|toReversed|toSpliced|hasOwn|groupBy|replaceAll)\(|structuredClone|OffscreenCanvas/;
+  const newer = /\.(at|findLast|findLastIndex|toSorted|toReversed|toSpliced|hasOwn|groupBy|replaceAll)\(|structuredClone|OffscreenCanvas|AbortSignal\.(timeout|any)[?(]/;
   const files = readdirSync(new URL("../src/", import.meta.url)).filter((name) => name !== "render.js" && name !== "template.js").map((name) => `src/${name}`);
   for (const file of files) if (file.endsWith(".js")) assert.doesNotMatch(read(file), newer, file);
   // dvh came with 15.4: without a twin in vh an older one drops the whole line, and the card grows off the screen

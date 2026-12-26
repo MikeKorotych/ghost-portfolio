@@ -58,6 +58,11 @@ describe("the live year", () => {
     await assert.rejects(loadYear(), /503/);
   });
 
+  test("does not wait forever for an answer", async () => {
+    globalThis.fetch = (url, { signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("too late"))));
+    await assert.rejects(loadYear("octocat", 5), /too late/);
+  });
+
   test("belongs to whoever is asked for", async () => {
     let asked = "";
     globalThis.fetch = async (url) => ((asked = url), { ok: false, status: 404 });

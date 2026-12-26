@@ -11,15 +11,19 @@ export function loginOf(text) {
 }
 
 /** The last 52 weeks, oldest first: { days: [{ date, count, level }], total }. */
-export async function loadYear(user = GITHUB_USER) {
-  const res = await fetch(`https://github-contributions-api.jogruber.de/v4/${user}?y=last`, {
-    signal: AbortSignal.timeout?.(8000),
-  });
-  if (!res.ok) throw Object.assign(new Error(`GitHub contributions API answered ${res.status}`), { status: res.status });
-  const { contributions, total } = await res.json();
-  const days = contributions.slice(-DAYS);
-  if (days.length < DAYS) throw new Error("GitHub contributions API returned less than a year");
-  return { days, total: total?.lastYear ?? days.reduce((sum, day) => sum + day.count, 0) };
+export async function loadYear(user = GITHUB_USER, patience = 8000) {
+  const late = new AbortController(); // AbortSignal.timeout is too new for Safari 15
+  const timer = setTimeout(() => late.abort(), patience);
+  try {
+    const res = await fetch(`https://github-contributions-api.jogruber.de/v4/${user}?y=last`, { signal: late.signal });
+    if (!res.ok) throw Object.assign(new Error(`GitHub contributions API answered ${res.status}`), { status: res.status });
+    const { contributions, total } = await res.json();
+    const days = contributions.slice(-DAYS);
+    if (days.length < DAYS) throw new Error("GitHub contributions API returned less than a year");
+    return { days, total: total?.lastYear ?? days.reduce((sum, day) => sum + day.count, 0) };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The same shape from src/data/contributions.json, for when the API is down. */
