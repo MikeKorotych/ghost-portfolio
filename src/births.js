@@ -2,11 +2,13 @@
 // commit; in the city it carries the name and the date, and when a screen comes
 // into focus the light runs from that tower to the screen and switches it on.
 import * as THREE from "three";
-import { fitBoard } from "./plan.js";
+import { hang } from "./plan.js";
 import { look } from "./look.js";
 
 const PLATE = 2.3; // height of a plate over the city, about
 const MAST = 4.6; // from a roof to the plate, while a screen hangs over it
+// what a board takes, in widths of its screen: with the corners around it, and with its plate below
+const BOARD = { w: 1.14, h: 1.0 };
 const CLOSE = 8; // two screens nearer than this hang on different sides of their masts, like flags
 
 const GREEN = new THREE.Color("#00ff9f");
@@ -95,6 +97,7 @@ export function createBirths({ products, font, clock, street, calm }) {
     const { map, wide } = plate(name, born.split("-").reverse().join("."), font);
     const label = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false }));
     label.center.set(0.5, 0);
+    label.visible = false;
     label.renderOrder = 5;
     label.userData.index = i;
     // the oldest product is older than the city: its day stands alone before the first week
@@ -102,10 +105,11 @@ export function createBirths({ products, font, clock, street, calm }) {
     lone.add(new THREE.LineSegments(new THREE.EdgesGeometry(lone.geometry), new THREE.LineBasicMaterial({ color: GREEN })));
     lone.visible = false;
     group.add(beam, ripple, label, lone);
-    return { beam, ripple, label, wide, lone, uLight, roof: new THREE.Vector3(), tower: -1, side: 0, aside: 0, low: 0, rise: 0, offset: new THREE.Vector3() };
+    return { beam, ripple, label, wide, lone, uLight, roof: new THREE.Vector3(), tower: -1, side: 0, aside: 0, low: 0, rise: 0, lean: 0, size: 1, mode: null, to: null, pole: new THREE.Vector3(0, 1, 0) };
   });
 
   const point = new THREE.Vector3();
+  const side = new THREE.Vector3();
   const row = new THREE.Vector3(); // from above the plates stand on one line of the picture: the one through here
   const lens = new THREE.Matrix4();
 
@@ -116,59 +120,76 @@ export function createBirths({ products, font, clock, street, calm }) {
   };
 
   const vertical = new THREE.Vector3(0, 1, 0);
-  const across = new THREE.Vector3();
-  const up = new THREE.Vector3();
-  const packed = [];
+  const across = new THREE.Vector3(1, 0, 0); // to the right in the picture: that way a mast leans
+  let arranged = null; // for what: "boards", "plates" or a "row"
+  const before = []; // everything the last arrangement was made from
   const gap = 0.07; // in widths of a label texture
 
-  // Slide in the plane of the camera, so the apparent size stays the same.
-  // The beam still starts on the real day, even when two beams start there.
-  function arrange(camera, boards, map, bounds, mix) {
-    across.setFromMatrixColumn(camera.matrixWorld, 0);
-    up.setFromMatrixColumn(camera.matrixWorld, 1);
-    const projection = camera.projectionMatrix.elements;
-    packed.length = 0;
-    let right = bounds.right;
-    // All the visible plates must fit in one row in the product view.
-    let units = map ? marks.reduce((sum, m) => sum + (m.label.visible ? m.wide + gap : 0), 0) : 0;
-    const scale = map ? Math.min(0.13, (right - bounds.left) / (Math.max(1, units) * projection[0])) : camera.aspect > 1 ? 0.17 : 0.24;
+  // the highest roof in every narrow strip of the picture, from left to right
+  const strips = new Float32Array(160);
+  let tops = []; // the corners of all towers
+  function skylineOf() {
+    const stripOf = (x) => Math.min(strips.length - 1, Math.max(0, Math.floor(((x + 1) / 2) * strips.length)));
+    strips.fill(-Infinity);
+    for (let i = 0; i < tops.length; i += 4) {
+      let [l, r, t] = [Infinity, -Infinity, -Infinity];
+      for (let n = i; n < i + 4; n++) {
+        if (point.copy(tops[n]).applyMatrix4(lens).z > 1) continue;
+        [l, r, t] = [Math.min(l, point.x), Math.max(r, point.x), Math.max(t, point.y)];
+      }
+      if (r >= -1 && l <= 1) for (let n = stripOf(l); n <= stripOf(r); n++) strips[n] = Math.max(strips[n], t);
+    }
+    return (from, to) => {
+      let top = -Infinity;
+      for (let n = stripOf(from); n <= stripOf(to); n++) top = Math.max(top, strips[n]);
+      return top;
+    };
+  }
+
+  /** Where every plate belongs when the camera has arrived. It is worked out for `target`, the
+   * place the camera flies to, so nothing moves in the city while it is still on its way. */
+  function arrange({ mode, target, boards, bounds, line, stop }) {
+    const depth = (at) => -point.copy(at).applyMatrix4(target.matrixWorldInverse).z;
+    across.setFromMatrixColumn(target.matrixWorld, 0);
+    if (mode !== "row") {
+      const scale = target.aspect > 1 ? 0.17 : 0.24;
+      const sizes = marks.map(({ roof, low }) => {
+        const at = side.copy(roof).setY(roof.y + (boards ? MAST : low));
+        return boards ? boards(at) * 1.12 : Math.max(target.near, depth(at)) * scale;
+      });
+      const placed = hang(
+        marks.map(({ roof, low, wide, to }, i) => ({
+          roof,
+          flag: (boards ? sizes[i] / 1.12 : sizes[i] * wide) / 2,
+          low: boards ? MAST : low,
+          least: street ? -4 : undefined, // the far end of the street is right below the name of the author
+          w: boards ? (sizes[i] / 1.12) * BOARD.w : sizes[i] * (wide + gap / 2),
+          h: boards ? (sizes[i] / 1.12) * BOARD.h : (sizes[i] * 150 * 1.1) / 512,
+          was: to,
+        })),
+        { camera: target, bounds, skyline: street ? undefined : skylineOf() },
+      );
+      marks.forEach((mark, i) => (mark.to = { ...placed[i], size: sizes[i] }));
+      return;
+    }
+    // From above all of them stand in one row, by their dates, the newest at its tower.
+    const [wider] = target.projectionMatrix.elements;
+    let { right } = bounds;
+    const takes = ({ wide }, i) => (i === stop.product ? 0 : wide + gap); // the one in front has no plate
+    let units = marks.reduce((sum, mark, i) => sum + takes(mark, i), 0);
+    const scale = Math.min(0.13, (right - bounds.left) / (Math.max(1, units) * wider));
     for (let i = marks.length - 1; i >= 0; i--) {
       const mark = marks[i];
-      const { label, offset, beam } = mark;
-      const at = point.copy(label.position).applyMatrix4(camera.matrixWorldInverse);
-      const depth = -at.z;
-      const size = boards ? boards(label.position) * 1.12 : Math.max(0, depth) * scale;
-      label.scale.set(size, (size * 150) / 512, 1);
-      if (depth <= camera.near || !label.visible) {
-        offset.setScalar(0);
-        beam.scale.y = mark.rise * 1.15;
-        beam.quaternion.identity();
-        continue;
-      }
-      at.applyMatrix4(camera.projectionMatrix);
-      const px = projection[0] / depth, py = projection[5] / depth;
-      const width = label.scale.x / 1.12;
-      const x = at.x + (boards ? mark.aside * width * px / 2 : 0);
-      const y = at.y;
-      const w = (boards ? width * 1.3 : label.scale.x * (mark.wide + gap)) * px;
-      const h = (boards ? width * 1.04 : label.scale.y * 1.15) * py;
-      const board = { x, y, w, h };
-      if (map) {
-        // Read the dates from left to right, keeping the newest at its tower.
-        units -= mark.wide + gap;
-        const left = bounds.left + units * scale * projection[0];
-        board.x = THREE.MathUtils.clamp(x, left + w / 2, right - w / 2);
-        right = board.x - w / 2;
-      } else {
-        fitBoard(board, packed, bounds);
-        packed.push(board);
-      }
-      point.copy(across).multiplyScalar((board.x - x) / px).addScaledVector(up, (board.y - y) / py);
-      offset.lerp(point, mix);
-      label.position.add(offset);
-      point.subVectors(label.position, beam.position);
-      beam.scale.y = point.length() * 1.15;
-      beam.quaternion.setFromUnitVectors(vertical, point.normalize());
+      const rise = Math.max(1.5, upTo(line, mark.roof));
+      side.copy(mark.roof).y += rise;
+      const far = Math.max(target.near, depth(side));
+      const { x } = side.applyMatrix4(lens);
+      const w = takes(mark, i) * scale * wider;
+      units -= takes(mark, i);
+      const left = bounds.left + units * scale * wider;
+      const to = THREE.MathUtils.clamp(x, left + w / 2, right - w / 2);
+      if (w) right = to - w / 2;
+      mark.to = { rise, aside: 0, lean: w ? ((to - x) * far) / wider : 0, size: far * scale };
     }
   }
 
@@ -210,9 +231,11 @@ export function createBirths({ products, font, clock, street, calm }) {
         mark.lone.scale.set(cell, h, cell);
         mark.low = (street ? 9 : 4.6) + (i % 2) * (street ? 4 : 2.6);
         mark.rise = mark.low;
-        mark.beam.scale.y = mark.low * 1.15;
+        mark.pole.set(0, mark.low, 0);
         mark.label.position.set(x, h + mark.low, at);
+        mark.mode = mark.to = null;
       });
+      tops = days.flatMap((_, i) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => new THREE.Vector3(towerX(i) + (a * cell) / 2, heights[i], z + towerZ(i % 7) + (b * cell) / 2)));
       marks.forEach((mark, i) => {
         const near = (other) => other && Math.abs(other.roof.x - mark.roof.x) < CLOSE;
         mark.side = near(marks[i - 1]) && marks[i - 1].side < 0 ? 1 : near(marks[i + 1]) ? -1 : 0;
@@ -239,37 +262,55 @@ export function createBirths({ products, font, clock, street, calm }) {
     },
 
     /** `until` is the last day that has come: later ones are not lit yet.
+     * target: the camera as it will stand at the end of its flight; ready: it is known where that is;
      * bare: a faint light and no plates; bounds: room between the navigation, head and card;
-     * boards: how wide the screen is that hangs over a plate; roofs: the towers are moving, that high they are */
-    update({ mix, stop, camera, boards, hidden, bare, bounds, roofs, until = Infinity }) {
+     * boards: how wide the screen is that hangs over a plate; busy: that screen is still to be seen;
+     * roofs: the towers are moving, that high they are */
+    update({ mix, stop, camera, target = camera, ready = true, boards, busy = () => false, hidden, bare, bounds, roofs, until = Infinity }) {
       const city = stop.kind === "activity";
       const map = !street && stop.kind === "product"; // the city from above, with a product in front
-      lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      const line = map ? point.copy(row).applyMatrix4(lens).y : 0;
-      // whichever way the visitor turns the city, two neighbours hang away from each other
-      const turned = Math.min(1, Math.max(-1, camera.matrixWorld.elements[0] * 4));
+      const quick = (times) => 1 - (1 - mix) ** times;
+      // Elsewhere there are no plates: the last ones go out right where they are.
+      const mode = bare || hidden ? null : city ? (boards ? "boards" : "plates") : map ? "row" : null;
+      if (mode !== arranged) for (const mark of marks) mark.to = null;
+      arranged = mode;
+      lens.multiplyMatrices(target.projectionMatrix, target.matrixWorldInverse);
+      const from = [...lens.elements, bounds.left, bounds.right, bounds.bottom, bounds.top, stop.product, boards?.(marks[0].roof)];
+      const same = marks[0].to && from.every((value, i) => value === before[i]);
+      if (mode && ready && marks[0].low > 0 && !same) {
+        before.splice(0, before.length, ...from);
+        arrange({ mode, target, boards, bounds, stop, line: map ? point.copy(row).applyMatrix4(lens).y : 0 });
+      }
 
       marks.forEach((mark, i) => {
         const own = stop.kind === "product" && stop.product === i;
         const come = mark.tower <= until && !hidden;
         const placed = mark.low > 0;
+        const { label, beam, to } = mark;
+        // a screen holds its plate only while it hangs there, not when it has just come to an old place
+        const dark = !label.visible && !(mark.mode === "boards" && busy(i));
+        // A plate never travels from one arrangement to another: it goes out, and lights up in its new place.
+        if (to && dark) mark.mode = mode;
+        const settled = to !== null && mark.mode === mode;
         if (placed) {
-          mark.rise += ((boards ? MAST : map ? Math.max(1.5, upTo(line, mark.roof)) : mark.low) - mark.rise) * mix;
-          mark.aside += ((boards ? mark.side * turned : 0) - mark.aside) * mix;
-          mark.label.position.copy(mark.roof).y += mark.rise;
-          mark.beam.position.y = roofs && mark.tower >= 0 ? roofs[mark.tower] : mark.roof.y;
+          if (settled) for (const key of ["rise", "aside", "lean", "size"]) mark[key] = dark ? to[key] : mark[key] + (to[key] - mark[key]) * mix;
+          label.position.copy(mark.roof).addScaledVector(across, mark.lean).y += mark.rise;
+          beam.position.y = roofs && mark.tower >= 0 ? roofs[mark.tower] : mark.roof.y;
+          // the light has been on all the time, so it leans over to the plate and does not jump
+          mark.pole.lerp(point.subVectors(label.position, beam.position), quick(2));
+          beam.scale.y = mark.pole.length() * 1.15;
+          beam.quaternion.setFromUnitVectors(vertical, point.copy(mark.pole).normalize());
         }
         mark.lone.visible = placed && mark.tower < 0 && !hidden;
-        const to = !come ? 0 : look.beams * (city ? (bare ? 0.25 : 0.8) : own ? 1 : map ? 0.55 : stop.kind === "product" ? 0.12 : 0.3);
-        mark.uLight.value += (to - mark.uLight.value) * mix;
+        const glow = !come ? 0 : look.beams * (city ? (bare ? 0.25 : 0.8) : own ? 1 : map ? 0.55 : stop.kind === "product" ? 0.12 : 0.3);
+        mark.uLight.value += (glow - mark.uLight.value) * mix;
         mark.beam.visible = mark.ripple.visible = mark.uLight.value > 0.002;
-        const { label } = mark;
-        const seen = come && !bare && (city || (map && !own)) ? 1 : 0;
-        label.material.opacity += (seen - label.material.opacity) * mix;
+        const seen = come && settled && (city || !own) ? 1 : 0;
+        label.material.opacity += (seen - label.material.opacity) * quick(seen ? 2 : 4);
         label.visible = label.material.opacity > 0.02;
-        label.center.x = 0.5 - mark.aside * mark.wide / 2;
+        label.scale.set(mark.size, (mark.size * 150) / 512, 1);
+        label.center.x = 0.5 - (mark.aside * mark.wide) / 2;
       });
-      arrange(camera, boards, map, bounds, mix);
       run.uLight.value += ((stop.kind === "product" ? look.cable : 0) - run.uLight.value) * mix;
     },
   };

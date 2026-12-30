@@ -120,27 +120,157 @@ function street(births, today) {
 /** @param layout "wide" or "street"; births: the first days of the products, in order. */
 export const plan = (layout, births, today = new Date().toISOString().slice(0, 10)) => (layout === "street" ? street : wide)(births, today);
 
-/** The open space is measured after projection. Several products may share
- * a roof. Try the closest free edge of a neighbour, leaving room for hover. */
-export function fitBoard(board, placed, bounds) {
-  const { x, y, w, h } = board;
-  const xs = [x], ys = [y];
-  for (const other of placed) {
-    const gap = (other.w + w) / 2;
-    xs.push(other.x - gap, other.x + gap);
-    ys.push(other.y + other.h, other.y - h);
-  }
-  let best = Infinity;
-  for (const targetX of xs) {
-    const cx = THREE.MathUtils.clamp(targetX, bounds.left + w / 2, bounds.right - w / 2);
-    for (const targetY of ys) {
-      const cy = THREE.MathUtils.clamp(targetY, bounds.bottom, bounds.top - h);
-      const cost = ((cx - x) / w) ** 2 + ((cy - y) / h) ** 2 * (cy < y ? 4 : 1);
-      if (cost >= best) continue;
-      if (placed.some((b) => Math.abs(b.x - cx) < (w + b.w) / 2 - 1e-6 && cy < b.y + b.h - 1e-6 && cy + h > b.y + 1e-6)) continue;
-      best = cost;
-      board.x = cx;
-      board.y = cy;
+const AIR = 0.012; // between two boards, in halves of the picture
+const HIGHEST = 16; // that far over its usual place a board may climb to stay clear
+const LEAN = 2.5; // that far a mast may lean over, in widths of a board, if there is no other room
+
+/** Where the boards hang. The mast of a board stands on its roof, so all there is to
+ * choose is how far up it the board hangs, and to which side, like a flag. Only where
+ * that is not enough the mast leans a little.
+ * Everything is measured in the picture of one camera: the one that looks from where
+ * the visitor will stand, never the one that is still on its way.
+ *
+ * @param boards  [{ roof, w, h, flag, low, least, was }] w, h: its size in the city, with some air;
+ *                flag: from the mast to its middle when it hangs to one side; low: how far
+ *                over the roof it hangs if nothing is in the way; least: how low it may come, usually
+ *                no lower than that; was: { rise, aside, lean } if it hangs already
+ * @param camera  its matrices have to be up to date
+ * @param bounds  { left, right, bottom, top }, from -1 to 1
+ * @param skyline (from, to) => the highest roof between two places of the picture
+ * @returns [{ rise, aside, lean, free }] aside: from -1 to 1, a flag to the left or to the right; lean: in the
+ *          city, to the right of the picture; free: false if there was no room
+ */
+export function hang(boards, { camera, bounds, skyline = () => -Infinity }) {
+  const { clamp } = THREE.MathUtils;
+  const lens = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements;
+  const [wider, taller] = [camera.projectionMatrix.elements[0], camera.projectionMatrix.elements[5]];
+  const all = boards.map((board, i) => {
+    const { x, y, z } = board.roof;
+    const [cx, cy, cw] = [0, 1, 3].map((row) => lens[row] * x + lens[4 + row] * y + lens[8 + row] * z + lens[12 + row]);
+    const foot = cy / cw;
+    /** The board in the picture, so far up its mast; `mast` is where that ends. */
+    const up = (rise) => {
+      const far = Math.max(camera.near, cw + lens[7] * rise);
+      return { i, rise, foot, mast: (cx + lens[4] * rise) / far, w: (board.w * wider) / far, y: (cy + lens[5] * rise) / far, h: (board.h * taller) / far };
+    };
+    /** `off` is how far its middle is from the mast, in widths. */
+    const stand = (rise, off) => {
+      const b = up(rise);
+      return { ...b, off, x: b.mast + off * b.w };
+    };
+    /** How far up the mast the picture shows the height `line`. */
+    const upTo = (line) => (line * cw - cy) / (lens[5] - line * lens[7]);
+    const was = board.was && { ...board.was, off: (board.was.aside * board.flag + board.was.lean) / board.w };
+    return { ...board, was, i, up, stand, upTo, seen: cw > camera.near };
+  });
+  const inside = (b, slack) => b.x - b.w / 2 >= bounds.left - slack && b.x + b.w / 2 <= bounds.right + slack && b.y >= bounds.bottom - slack && b.y + b.h <= bounds.top + slack;
+  const meet = (a, b, air) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 + air && a.y < b.y + b.h + air && b.y < a.y + a.h + air;
+
+  const here = all.filter(({ seen }) => seen);
+
+  const put = (board, placed, limit) => {
+    const { up, upTo, low, was, least = low } = board;
+    let best = null;
+    let cheapest = limit;
+    // as low as it may, above another board, or in one line with it
+    const { h } = up(low);
+    const lines = least < low ? [bounds.top - h] : [];
+    for (const { y, h: high } of placed) {
+      lines.push(y + high + 2 * AIR, y);
+      if (least < low) lines.push(y - h - 2 * AIR);
+    }
+    const rises = [low, ...lines.map((line) => clamp(upTo(line), least, low + HIGHEST))];
+    if (was) rises.push(was.rise);
+    // The middle of the board, in widths from its mast: right over it, a flag, or beside something in the
+    // picture. The higher up, the nearer and bigger a board is, so this depends on where it hangs.
+    const edge = board.flag / board.w;
+    const sides = [() => 0, () => -edge, () => edge];
+    const beside = (line, side) => sides.push((b) => clamp((line - b.mast) / b.w + side * 0.5, -LEAN, LEAN));
+    beside(bounds.left, 1);
+    beside(bounds.right, -1);
+    for (const { x, w } of placed) for (const side of [-1, 1]) beside(x + side * (w / 2 + 2 * AIR), side);
+    if (was) sides.push(() => was.off);
+    const price = (rise, off) => {
+      const wish = Math.abs(rise - low) / board.h + Math.min(0.25, off * off);
+      const lean = 1.5 * Math.max(0, Math.abs(off) - edge);
+      return was ? lean + 0.2 * wish + Math.abs(rise - was.rise) / board.h + Math.abs(off - was.off) : lean + wish;
+    };
+    for (const rise of new Set(rises)) {
+      const usual = up(rise);
+      for (const side of sides) {
+        let b = usual;
+        let off = side(b);
+        if (price(rise, off) >= cheapest) continue;
+        let x = b.mast + off * b.w;
+        // Over the roofs, except from right above: there no mast is high enough.
+        const roofs = skyline(x - b.w / 2, x + b.w / 2) + AIR;
+        const clear = b.y < roofs ? upTo(roofs) : 0;
+        if (clear > rise && clear < low + HIGHEST) {
+          b = up(clear);
+          off = side(b);
+          x = b.mast + off * b.w;
+        }
+        let cost = price(b.rise, off);
+        if (cost >= cheapest) continue;
+        b = { ...b, off, x };
+        b.free = inside(b, 1e-6) && !placed.some((other) => meet(b, other, AIR));
+        if (!b.free) cost += 100;
+        // two neighbours at almost the same height look untidy
+        if (!was) for (const other of placed) if (Math.abs(other.x - x) < b.w * 1.6 && Math.abs(other.y - b.y) > 0.01 && Math.abs(other.y - b.y) < b.h * 0.7) cost += 0.4;
+        if (cost >= cheapest) continue;
+        cheapest = cost;
+        best = { ...b, cost };
+      }
+    }
+    return best;
+  };
+
+  let least = Infinity;
+  let best = [];
+  /** They choose their places one after another; `stay` hang already. */
+  const settle = (order, stay = []) => {
+    const placed = [...stay];
+    let cost = 0;
+    for (const n of order) {
+      const board = put(here[n], placed, least - cost);
+      if (!board) return; // no better than what we have
+      placed.push(board);
+      cost += board.cost;
+    }
+    // a mast had better not pass behind the board of somebody else
+    if (!stay.length) for (const a of placed) for (const b of placed) if (a !== b && Math.abs(a.mast - b.x) < b.w / 2 && a.foot < b.y && a.y > b.y) cost += 0.2;
+    if (cost < least) [least, best] = [cost, placed];
+  };
+
+  const dates = here.map((_, n) => n);
+  if (here.length && here.every(({ was }) => was)) {
+    // Who hangs well stays where he is. The city may turn a good deal before anybody has to
+    // move, and then as few as possible do: nobody, one, or two of them.
+    const now = here.map(({ stand, was }) => stand(was.rise, was.off));
+    const wrong = [];
+    now.forEach((a, n) => {
+      if (!inside(a, 0.02)) wrong.push([n, n]);
+      for (let m = 0; m < n; m++) if (meet(a, now[m], 0)) wrong.push([n, m]);
+    });
+    const without = (...gone) => {
+      if (wrong.every((pair) => pair.some((n) => gone.includes(n)))) settle(gone, now.filter((_, n) => !gone.includes(n)));
+    };
+    without();
+    if (least === Infinity) {
+      for (const n of dates) without(n);
+      for (const n of dates) for (const m of dates) if (n !== m) without(n, m);
     }
   }
+  if (least >= 100) {
+    // Who chooses first matters, so several orders are tried.
+    const depths = [...dates].sort((a, b) => here[a].stand(0, 0).foot - here[b].stand(0, 0).foot);
+    const orders = [dates, depths].flatMap((order) => [order, [...order].reverse()]);
+    for (const order of orders) for (const first of [-1, ...order]) settle(first < 0 ? order : [first, ...order.filter((n) => n !== first)]);
+  }
+  return all.map(({ i, w, flag, low, was }) => {
+    const b = best.find((board) => board.i === i);
+    if (!b) return { rise: low, aside: 0, lean: 0, ...was, free: false };
+    const aside = clamp((b.off * w) / flag, -1, 1);
+    return { rise: b.rise, aside, lean: b.off * w - aside * flag, free: b.free ?? true };
+  });
 }

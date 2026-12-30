@@ -458,8 +458,8 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     panel.group.rotation.set(place === "sky" ? -SKY.lean : 0, 0, 0);
   }
   const skySpot = (i) => SKY.spot(i, knobs.aboveSize);
-  /** What is far away hangs there a little bigger, or it could not be read. */
-  const boardSize = (at) => knobs.billSize * (camera.position.distanceTo(at) / orbit.radius) ** 0.7;
+  /** What is far away hangs there a little bigger, or it could not be read: as it will be seen in the end, not on the way. */
+  const boardSize = (at) => knobs.billSize * (goal.position.distanceTo(at) / orbit.radius) ** 0.7;
   /** The screens hang over the city while the whole year is looked at. */
   const hanging = () => !street && extra.billboards && stop.kind === "activity" && !guest;
 
@@ -1055,11 +1055,14 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
   let opened = 0; // how far the screens of the ring stepped aside, 0 to 1
   let pull = 0; // how far the finger drags the ring, or the visitor along the street
 
+  let arranged = -99; // when the view changed: the card is still unfolding, and the room beside it is not final yet
+
   const falling = () => extra.scatter && !street && !calm;
   function go(next) {
     stopReplay();
     near = false;
     const fell = stop.kind === "identity" && falling();
+    if (stop.kind !== next.kind) arranged = now;
     stop = next;
     if (stop.kind !== "activity") become(null);
     pointed = null;
@@ -1305,6 +1308,35 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     canvas.style.cursor = near ? "zoom-out" : building ? "zoom-in" : plate || over >= 0 ? "pointer" : stop.kind === "activity" ? "grab" : "crosshair";
   }
 
+  /** The camera as it will stand when it has arrived. */
+  const landed = new THREE.PerspectiveCamera();
+  function arrival() {
+    landed.fov = FOV;
+    landed.aspect = camera.aspect;
+    landed.zoom = 1 / reach();
+    landed.position.copy(goal.position);
+    landed.lookAt(goal.look);
+    landed.setViewOffset(innerWidth, innerHeight, goal.shift.x / reach(), goal.shift.y / reach(), innerWidth, innerHeight);
+    landed.updateMatrixWorld();
+    return landed;
+  }
+
+  /** The screens over the city hang on their plates, once those know their places. */
+  function hangUp() {
+    const [right, up] = [side, corner];
+    right.setFromMatrixColumn(camera.matrixWorld, 0);
+    up.setFromMatrixColumn(camera.matrixWorld, 1);
+    panels.forEach(({ place, group, hover }, i) => {
+      if (place !== "map") return;
+      const { label, aside } = births.marks[i];
+      const size = label.scale.x / (1.12 * BOARD.w);
+      const bob = calm ? 0 : Math.sin(now * 0.8 + i * 1.4) * 0.056;
+      group.quaternion.copy(camera.quaternion);
+      group.position.copy(label.position).addScaledVector(up, label.scale.y * 0.97 + 0.3 + (BOARD.h * size) / 2 + bob).addScaledVector(right, (aside * BOARD.w * size) / 2);
+      group.scale.setScalar((BOARD.w / SCREEN.w) * size * hover);
+    });
+  }
+
   /** Over the city everything that can be read is painted from far to near: a
    * plate never lies over a screen that stands in front of it. */
   const boards = [...panels.map(({ body }, i) => ({ parts: [births.marks[i].label, ...body.children], at: births.marks[i].label })), { parts: [site.board], at: site.board }];
@@ -1394,6 +1426,7 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     camera.lookAt(look);
     camera.zoom = 1 / reach();
     camera.setViewOffset(innerWidth, innerHeight, shift.x / reach(), shift.y / reach(), innerWidth, innerHeight);
+    camera.updateMatrixWorld(); // the plates and the screens turn to where it looks now
 
     if (!calm) {
       gyros.forEach((ring, i) => (ring.rotation.z = now * (0.05 + i * 0.03)));
@@ -1480,15 +1513,7 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
       if (panel.place === "sky") {
         panel.group.position.lerpVectors(births.marks[i].roof, skySpot(i), panel.rise).addScaledVector(SKY.up, bob * 2);
         panel.group.scale.setScalar(knobs.aboveSize * lerp(0.04, 1, panel.rise) * panel.hover);
-      } else if (panel.place === "map") {
-        const { label, aside } = births.marks[i];
-        const size = hanging() ? label.scale.x / (1.12 * BOARD.w) : boardSize(label.position);
-        panel.group.quaternion.copy(camera.quaternion);
-        corner.set(0, 1, 0).applyQuaternion(camera.quaternion);
-        side.set(1, 0, 0).applyQuaternion(camera.quaternion);
-        panel.group.position.copy(label.position).addScaledVector(corner, label.scale.y * 0.97 + 0.3 + (BOARD.h * size) / 2 + bob * 0.4).addScaledVector(side, (aside * BOARD.w * size) / 2);
-        panel.group.scale.setScalar((BOARD.w / SCREEN.w) * size * panel.hover);
-      } else {
+      } else if (panel.place !== "map") {
         panel.group.scale.set(panel.hover, panel.hover, 1);
         panel.group.position.y = panel.base + bob;
       }
@@ -1504,8 +1529,6 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
         });
       }
     });
-
-    pile();
 
     // The closer the camera is to the city, the more of the picture its bright
     // faces take; easing the glow with distance keeps the edges readable.
@@ -1554,6 +1577,9 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
       births.update({
         mix: mix(dt, 4), stop, camera, hidden: guest, bare: near,
         boards: hanging() ? (at) => BOARD.w * boardSize(at) : null,
+        target: arrival(),
+        ready: calm || now - arranged > 0.25,
+        busy: (i) => panels[i].place === "map" && panels[i].group.visible,
         bounds: {
           left: widthOf(free.left + 5), right: widthOf(free.left + free.width - 5),
           bottom: heightOf(free.top + free.height - 5), top: heightOf(free.top + 5),
@@ -1569,8 +1595,9 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
       const { value: front } = code.uRun;
       front.set(run.x, run.moving * 1.2, front.z + ((play ? 0.85 : 0) - front.z) * mix(dt, 4));
     }
+    hangUp();
+    pile();
     const ease = (speed) => mix(dt, speed);
-    camera.updateMatrixWorld();
     plate.update({ state: on.plate?.(ease, glitch) ?? null, dt, to: pointOut(), mix: ease, pixels });
     if (!calm) code.uFlow.value = (now * 0.22) % 400;
 
