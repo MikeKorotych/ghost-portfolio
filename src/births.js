@@ -105,7 +105,7 @@ export function createBirths({ products, font, clock, street, calm }) {
     lone.add(new THREE.LineSegments(new THREE.EdgesGeometry(lone.geometry), new THREE.LineBasicMaterial({ color: GREEN })));
     lone.visible = false;
     group.add(beam, ripple, label, lone);
-    return { beam, ripple, label, wide, lone, uLight, roof: new THREE.Vector3(), tower: -1, side: 0, aside: 0, low: 0, rise: 0, lean: 0, size: 1, mode: null, to: null, pole: new THREE.Vector3(0, 1, 0) };
+    return { beam, ripple, label, wide, lone, uLight, roof: new THREE.Vector3(), tower: -1, side: 0, aside: 0, stand: 0, low: 0, rise: 0, lean: 0, size: 1, mode: null, to: null, pole: new THREE.Vector3(0, 1, 0) };
   });
 
   const point = new THREE.Vector3();
@@ -226,7 +226,6 @@ export function createBirths({ products, font, clock, street, calm }) {
         mark.roof.set(x, h, at);
         mark.beam.position.copy(mark.roof);
         mark.ripple.position.set(x, 0.05, at);
-        mark.lone.visible = early;
         mark.lone.position.set(x, 0, at);
         mark.lone.scale.set(cell, h, cell);
         mark.low = (street ? 9 : 4.6) + (i % 2) * (street ? 4 : 2.6);
@@ -295,13 +294,15 @@ export function createBirths({ products, font, clock, street, calm }) {
         if (placed) {
           if (settled) for (const key of ["rise", "aside", "lean", "size"]) mark[key] = dark ? to[key] : mark[key] + (to[key] - mark[key]) * mix;
           label.position.copy(mark.roof).addScaledVector(across, mark.lean).y += mark.rise;
-          beam.position.y = roofs && mark.tower >= 0 ? roofs[mark.tower] : mark.roof.y;
+          mark.stand += ((come ? 1 : 0) - mark.stand) * mix;
+          mark.lone.scale.y = Math.max(0.001, mark.roof.y * mark.stand);
+          beam.position.y = mark.tower < 0 ? mark.lone.scale.y : roofs ? roofs[mark.tower] : mark.roof.y;
           // the light has been on all the time, so it leans over to the plate and does not jump
           mark.pole.lerp(point.subVectors(label.position, beam.position), quick(2));
           beam.scale.y = mark.pole.length() * 1.15;
           beam.quaternion.setFromUnitVectors(vertical, point.copy(mark.pole).normalize());
         }
-        mark.lone.visible = placed && mark.tower < 0 && !hidden;
+        mark.lone.visible = placed && mark.tower < 0 && come;
         const glow = !come ? 0 : look.beams * (city ? (bare ? 0.25 : 0.8) : own ? 1 : map ? 0.55 : stop.kind === "product" ? 0.12 : 0.3);
         mark.uLight.value += (glow - mark.uLight.value) * mix;
         mark.beam.visible = mark.ripple.visible = mark.uLight.value > 0.002;

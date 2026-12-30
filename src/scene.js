@@ -14,6 +14,7 @@ import { createSite } from "./site.js";
 import { drawScreen, drawShots, pairsOf } from "./screens.js";
 import { createSender } from "./send.js";
 import { createFace } from "./face.js";
+import { createQueue, lastStanding, risen } from "./growth.js";
 import { createPortrait, unpack } from "./portrait.js";
 import { createSymbols } from "./symbols.js";
 import { codeRain, codeWalls, glyphAtlas, waveWalls, wetGround } from "./code.js";
@@ -25,6 +26,7 @@ import { drawCalendar, drawRoad } from "./street.js";
 const PHOS = new THREE.Color("#00ff9f");
 const PHOS_SOFT = new THREE.Color("#35d0ba");
 const BOARD = { w: 6.4, h: 3.36 }; // a screen over the city, while the whole year is in sight
+const ONE_BY_ONE = 0.13; // seconds between two screens that light up over the city
 const HOT = new THREE.Color("#c9ffe9"); // the same phosphor, burning
 const WARM = new THREE.Color("#ff6a39"); // over flat neon only another colour shows
 
@@ -480,8 +482,9 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     tween({ delay: delay + 0.3, dur: 0.95, update: own("rise") });
   }
 
-  /** A screen goes dark where it is and lights up in another place, if `lit` says so then. */
-  function move(panel, place, lit, wait = knobs.cornersTime + 0.05) {
+  const lightUp = (panel, delay) => [power, lock].forEach((put) => put(panel, true, delay));
+  /** A screen goes dark where it is and stands in another place a moment later. */
+  function move(panel, place, there, wait = knobs.cornersTime + 0.05) {
     const seq = ++panel.placeSeq;
     power(panel, false);
     lock(panel, false);
@@ -492,14 +495,19 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
       done: () => {
         if (panel.placeSeq !== seq) return;
         settle(panel, place);
-        if (!lit()) return;
-        power(panel, true);
-        lock(panel, true);
+        there();
       },
     });
   }
-  const toRing = (panel) => move(panel, "ring", () => stop.kind === "identity");
-  const toMap = (panel, i) => move(panel, "map", () => hanging() && (!play || births.marks[i].tower <= play.day), 0.7 + i * 0.13);
+  const toRing = (panel) => move(panel, "ring", () => stop.kind === "identity" && lightUp(panel));
+  const toMap = (panel, i, late = 0) => move(panel, "map", () => overCity(panel, i), 0.7 + late + i * ONE_BY_ONE);
+  const inTurn = createQueue(ONE_BY_ONE);
+  /** The last day that has come: in the replay, or in the city that still grows. */
+  const lastDay = () => (play ? play.day : (city?.risen ?? -Infinity));
+  /** A screen lights up over the city as soon as the tower stands that it hangs over. */
+  function overCity(panel, i) {
+    if (panel.place === "map" && !panel.on && !near && hanging() && births.marks[i].tower <= lastDay()) lightUp(panel, inTurn(now));
+  }
 
   // ── the days the products were born ───────────────────────────────────────
   const births = createBirths({ products, font, clock: clockwork, street, calm });
@@ -634,15 +642,18 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     mirror.add(twin);
 
     await compile(new THREE.Group().add(mesh, edges, mirror, ...road));
-    city = { days, heights, tall: knobs.tall, colors, mesh, edges, mirror, skins, deep, calendar, act, grown: 0, growing: false, seq: 0 };
+    city = { days, heights, tall: knobs.tall, colors, mesh, edges, mirror, skins, deep, calendar, act, grown: 0, growing: false, risen: -Infinity, seq: 0 };
     acts.days = days;
     raiseCity(0);
     scene.add(mesh, edges, mirror, ...road);
+    // it is known where everything will stand, so the camera flies to the right place at once
+    markBirths();
+    if (stop.kind === "activity") reframe();
     if (mayGrow) growCity();
   }
 
   /** The reveal sweeps across the weeks, oldest first. */
-  const raiseCity = (growth) => raise((i) => easeOutCubic(clamp(growth * 1.7 - (Math.floor(i / CITY.days) / CITY.weeks) * 0.7, 0, 1)));
+  const raiseCity = (growth) => raise((i) => risen(growth, Math.floor(i / CITY.days), CITY.weeks));
 
   const own = (i) => city.heights[i] * city.tall;
   /** `part(day)` says how much of its tower stands. */
@@ -669,13 +680,15 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     tween({ dur: 0.5, update: (e) => (city.edged = e) });
     tween({
       dur: 2.2,
-      update: (e) => raiseCity(e),
+      update: (e) => {
+        raiseCity(e);
+        city.risen = lastStanding(e, CITY.weeks, CITY.days);
+        panels.forEach(overCity);
+      },
       done: () => {
         city.growing = false;
         city.grown = 1;
         built();
-        markBirths();
-        if (hanging()) reframe(); // the screens over the city want their room too
         if (stop.kind !== "product") return;
         lay(stop.product);
         runTo(stop.product);
@@ -724,7 +737,7 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
   function buildToday(dt) {
     const last = count - 1;
     today.set(towerX(last), own(last), CITY.z + towerZ(last % CITY.days));
-    const open = extra.site && live && stop.kind === "activity" && city.grown === 1 && !play;
+    const open = extra.site && live && stop.kind === "activity" && city.risen >= last && !play;
     site.update({ dt, shown: open ? 1 : 0, foot: today, camera, pixels });
     if (near && !open) comeUp(false);
     nearly += ((near ? 1 : 0) - nearly) * mix(dt, 3);
@@ -898,6 +911,8 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     await compile(scene);
     if (begun) return;
     scene.traverse((part) => {
+      // what the first camera does not see is not painted here, but its picture has to be on the card too
+      if (part.material?.map) renderer.initTexture(part.material.map);
       if (part.visible) return;
       part.visible = true;
       hidden.push(part);
@@ -1585,7 +1600,7 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
           bottom: heightOf(free.top + free.height - 5), top: heightOf(free.top + 5),
         },
         roofs: playing ? acts.height : null,
-        until: play ? play.day : Infinity,
+        until: lastDay(),
       });
       buildToday(dt);
       const dated = map && extra.runner && run.time;
@@ -1667,7 +1682,7 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
       if (first.kind === "product" && first.product === i) return present(panel, 0.6);
       if (first.kind === "identity" || (street && first.kind === "product")) power(panel, true, 0.9 + i * 0.28);
       if (first.kind !== "identity") panel.lock = 0;
-      if (hanging()) toMap(panel, 9 + i);
+      if (hanging()) toMap(panel, i, 0.4);
     });
     tween({ delay: raining ? 1.9 : 1.3, dur: 0.01, update: () => {}, done: growCity });
     tween({ delay: raining ? 3.4 : 2.5, dur: 0.01, update: () => {}, done: on.faced });

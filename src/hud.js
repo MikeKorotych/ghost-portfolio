@@ -43,6 +43,19 @@ const scenery = (index) => {
 let untype = () => {};
 const NOISE = "ｱｳｶｷｹｻｼｽﾀﾂﾅﾆﾇﾊﾋﾎﾏﾐﾑﾒﾓﾔﾗﾘﾜ0189:=*+<>"; // half as wide as other kana, like the letters
 
+/** When the browser first meets these signs it looks for a font that has them, and the scene
+ * waits for that. So they are laid out once behind the veil, in every font of the cards. */
+function meetNoise() {
+  const fonts = new Set($$("*", deck).map((element) => getComputedStyle(element).font));
+  const page = document.createElement("div");
+  page.setAttribute("aria-hidden", "true");
+  Object.assign(page.style, { position: "absolute", visibility: "hidden", whiteSpace: "nowrap" });
+  for (const font of fonts) Object.assign(page.appendChild(document.createElement("div")), { textContent: NOISE }).style.font = font;
+  document.body.append(page);
+  page.getBoundingClientRect();
+  page.remove();
+}
+
 /** Types a card out. The part still to come keeps its place in the layout, so
  * nothing jumps, and the original text nodes come back once they are done. */
 function type(card) {
@@ -877,6 +890,7 @@ export async function start() {
   // the first time all of this is painted takes a while, so that happens under a veil
   root.classList.add("ready", "veiled");
   world.reframe(free());
+  if (!calm) meetNoise();
   if (tuning) await tune(await tuning);
   await world.start(scenery(at));
   root.classList.remove("veiled");

@@ -6,6 +6,7 @@ import { createBirths } from "../src/births.js";
 import { PRODUCTS } from "../src/content/site.js";
 import en from "../src/content/en.js";
 import { savedYear } from "../src/contributions.js";
+import { lastStanding } from "../src/growth.js";
 import year from "../src/data/contributions.json" with { type: "json" };
 import { plan } from "../src/plan.js";
 
@@ -178,4 +179,39 @@ test("without motion, or on a slow start, a screen that is there first still get
     assert.ok(births.marks.every(({ mode, label }) => mode === "boards" && label.visible));
     assert.ok(apart(screens(births, city)));
   }
+});
+
+test("the places are worked out once for a flight, however long it takes", () => {
+  const { births, fly } = stage();
+  let asked = 0;
+  // one question a frame, whether anything has changed, and one for each screen when they are arranged
+  fly(activity, seenFrom(VIEWS.identity), seenFrom(VIEWS.activity), null, { boards: () => (asked++, 6.4) });
+  assert.equal(asked, 180 + products.length);
+  assert.ok(births.marks.every(({ to }) => to));
+});
+
+test("who comes while the city still grows sees the plates light up with their towers, each in its place", () => {
+  const { births, step } = stage();
+  const [from, city] = [seenFrom(VIEWS.identity), seenFrom(VIEWS.activity)];
+  const lit = [];
+  const places = [];
+  for (let n = 0; n < 150; n++) {
+    from.position.lerp(city.position, 0.05);
+    from.quaternion.slerp(city.quaternion, 0.05);
+    from.updateMatrixWorld();
+    const until = lastStanding(1 - (1 - Math.min(1, n / 132)) ** 3, CITY.weeks, CITY.days); // 2.2 s
+    step(activity, from, city, { until });
+    births.marks.forEach((mark, i) => {
+      if (mark.tower > until) assert.ok(!mark.label.visible && !mark.beam.visible, `${products[i].name} is lit before its tower stands`);
+      if (!mark.label.visible) return;
+      lit[i] ??= n;
+      places[i] ??= slot(mark);
+      assert.equal(slot(mark), places[i], `${products[i].name} moves in frame ${n}`);
+    });
+  }
+  assert.equal(lit.filter((n) => n !== undefined).length, products.length);
+  assert.ok(Math.min(...lit) < 36, "the first one does not wait for the others");
+  assert.ok(Math.max(...lit) < 90, "nobody waits for the end of the growth");
+  assert.ok(new Set(lit).size >= 4, "they come one after another");
+  assert.ok(apart(screens(births, city)));
 });
