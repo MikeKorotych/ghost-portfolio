@@ -5,9 +5,9 @@ export default {
 
   title: "Mykhailo Korotych — apps and games",
   description:
-    "The neon 3D portfolio of Mykhailo Korotych: five products on holographic screens and a city where every tower is a day on GitHub.",
+    "The neon 3D portfolio of Mykhailo Korotych: seven products on holographic screens and a city where every tower is a day on GitHub.",
   ogTitle: "Mykhailo Korotych. Apps and games",
-  ogDescription: "Five products in a neon city. Every tower is a day on GitHub.",
+  ogDescription: "Seven products in a neon city. Every tower is a day on GitHub.",
 
   name: "Korotych, Mykhailo",
   fullName: "Mykhailo Korotych",
@@ -65,7 +65,7 @@ export default {
   replay: { play: "Replay the year", stop: "Stop" },
   hint: { open: "Open {host} ↗", show: "Show {name}" },
   callouts: { active: "Days with code", today: "Today", lines: "Code this year", written: "+{n} lines", of: "{n} of {all}" },
-  keys: [["← →", "browse"], ["1–5", "products"], ["R", "replay"], ["`", "terminal"]],
+  keys: [["← →", "browse"], ["1–{n}", "products"], ["R", "replay"], ["`", "terminal"]],
   lost: "signal lost…",
   terminal: {
     label: "Terminal",
@@ -98,6 +98,7 @@ export default {
   ],
 
   buttons: {
+    github: "GitHub",
     ios: "App Store",
     android: "Google Play",
     mac: "For Mac",
@@ -139,6 +140,20 @@ export default {
       hook: ["Call a friend", "to a duel."],
       line: "A card game out of Carpathian folklore. Send a link to duel a friend.",
       facts: ["Nothing to install", "Works on phones too", "In Ukrainian"],
+    },
+    zapas: {
+      name: "Zapas",
+      tag: "AI usage · macOS",
+      hook: ["Will your AI", "last the week?"],
+      line: "See what’s left of your AI limits and API credits. Get a heads-up before you run out.",
+      facts: ["Claude, Codex, Grok and more", "Reset times in the menu bar", "Free · macOS 26+"],
+    },
+    puls: {
+      name: "Puls",
+      tag: "System monitor · macOS",
+      hook: ["Slow Mac?", "Find the culprit."],
+      line: "See which app is eating up CPU or memory. Drag it out of the panel to quit.",
+      facts: ["Live graphs for the last minute", "Load by core", "Free · macOS 26+"],
     },
   },
 };

@@ -27,6 +27,9 @@ function wide(births, today) {
   const up = v(0, Math.cos(lean), -Math.sin(lean));
   const foot = v(0, 1.5, -10.6);
   const first = births.map((born) => Math.max(-half - 3, half - ((Date.parse(today) - Date.parse(born)) / 6048e5) * CITY.step));
+  // Two products can start on the same day. Keep their stops distinct
+  // without changing the date or moving the tower they share.
+  for (let i = 1; i < n; i++) first[i] = Math.max(first[i], first[i - 1] + CITY.step / CITY.days);
   const ASIDE = 0.1; // a screen stands a little to the side of the middle, the way its day does
   const SKY = {
     lean,
@@ -116,3 +119,28 @@ function street(births, today) {
 
 /** @param layout "wide" or "street"; births: the first days of the products, in order. */
 export const plan = (layout, births, today = new Date().toISOString().slice(0, 10)) => (layout === "street" ? street : wide)(births, today);
+
+/** The open space is measured after projection. Several products may share
+ * a roof. Try the closest free edge of a neighbour, leaving room for hover. */
+export function fitBoard(board, placed, bounds) {
+  const { x, y, w, h } = board;
+  const xs = [x], ys = [y];
+  for (const other of placed) {
+    const gap = (other.w + w) / 2;
+    xs.push(other.x - gap, other.x + gap);
+    ys.push(other.y + other.h, other.y - h);
+  }
+  let best = Infinity;
+  for (const targetX of xs) {
+    const cx = THREE.MathUtils.clamp(targetX, bounds.left + w / 2, bounds.right - w / 2);
+    for (const targetY of ys) {
+      const cy = THREE.MathUtils.clamp(targetY, bounds.bottom, bounds.top - h);
+      const cost = ((cx - x) / w) ** 2 + ((cy - y) / h) ** 2 * (cy < y ? 4 : 1);
+      if (cost >= best) continue;
+      if (placed.some((b) => Math.abs(b.x - cx) < (w + b.w) / 2 - 1e-6 && cy < b.y + b.h - 1e-6 && cy + h > b.y + 1e-6)) continue;
+      best = cost;
+      board.x = cx;
+      board.y = cy;
+    }
+  }
+}

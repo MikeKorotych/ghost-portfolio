@@ -2,11 +2,11 @@
 // commit; in the city it carries the name and the date, and when a screen comes
 // into focus the light runs from that tower to the screen and switches it on.
 import * as THREE from "three";
+import { fitBoard } from "./plan.js";
 import { look } from "./look.js";
 
 const PLATE = 2.3; // height of a plate over the city, about
 const MAST = 4.6; // from a roof to the plate, while a screen hangs over it
-const HIGHEST = 16; // that far a screen climbs up its mast to be seen over a nearer one
 const CLOSE = 8; // two screens nearer than this hang on different sides of their masts, like flags
 
 const GREEN = new THREE.Color("#00ff9f");
@@ -102,7 +102,7 @@ export function createBirths({ products, font, clock, street, calm }) {
     lone.add(new THREE.LineSegments(new THREE.EdgesGeometry(lone.geometry), new THREE.LineBasicMaterial({ color: GREEN })));
     lone.visible = false;
     group.add(beam, ripple, label, lone);
-    return { beam, ripple, label, wide, lone, uLight, roof: new THREE.Vector3(), tower: -1, side: 0, aside: 0, low: 0, rise: 0, climb: 0 };
+    return { beam, ripple, label, wide, lone, uLight, roof: new THREE.Vector3(), tower: -1, side: 0, aside: 0, low: 0, rise: 0, offset: new THREE.Vector3() };
   });
 
   const point = new THREE.Vector3();
@@ -115,44 +115,61 @@ export function createBirths({ products, font, clock, street, calm }) {
     return (line * (e[3] * x + e[7] * y + e[11] * z + e[15]) - (e[1] * x + e[5] * y + e[9] * z + e[13])) / (e[5] - line * e[7]);
   };
 
-  // the screens over the city, from the nearest one to the farthest
-  const queue = marks.map((mark) => ({ mark, far: 0, x: 0, y: 0, half: 0, high: 0, top: 0, up: 0 }));
+  const vertical = new THREE.Vector3(0, 1, 0);
+  const across = new THREE.Vector3();
+  const up = new THREE.Vector3();
+  const packed = [];
+  const gap = 0.07; // in widths of a label texture
 
-  /** A screen that would stand behind a nearer one climbs up its mast, until both can be read. */
-  function climb(boards, camera, turned) {
-    const e = lens.elements;
-    for (const board of queue) {
-      const { mark } = board;
-      point.copy(mark.roof);
-      point.y += MAST;
-      const wide = boards(point);
-      const w = e[3] * point.x + e[7] * point.y + e[11] * point.z + e[15];
-      board.far = w;
-      const [across, up] = [camera.projectionMatrix.elements[0] / w, camera.projectionMatrix.elements[5] / w];
-      board.half = wide * 0.55 * across;
-      board.x = (e[0] * point.x + e[4] * point.y + e[8] * point.z + e[12]) / w + (mark.side * turned * wide * across) / 2;
-      board.y = (e[1] * point.x + e[5] * point.y + e[9] * point.z + e[13]) / w;
-      board.high = wide * 0.92 * up; // the plate and the screen on it
-      board.up = e[5] / w; // what one step up the mast is in the picture
-    }
-    queue.sort((a, b) => a.far - b.far);
-    queue.forEach((board, n) => {
-      const { mark } = board;
-      const air = mark.climb > 0 ? 0.03 : 0.01; // who is up there does not come down at the first chance
-      let y = board.y;
-      for (let again = true, i = 0; again && i < queue.length; i++) {
-        again = false;
-        for (const other of queue.slice(0, n)) {
-          if (Math.abs(other.x - board.x) > other.half + board.half + air || y > other.top || y + board.high < other.top - other.high - 0.02) continue;
-          y = other.top + 0.02;
-          again = true;
-        }
+  // Slide in the plane of the camera, so the apparent size stays the same.
+  // The beam still starts on the real day, even when two beams start there.
+  function arrange(camera, boards, map, bounds, mix) {
+    across.setFromMatrixColumn(camera.matrixWorld, 0);
+    up.setFromMatrixColumn(camera.matrixWorld, 1);
+    const projection = camera.projectionMatrix.elements;
+    packed.length = 0;
+    let right = bounds.right;
+    // All the visible plates must fit in one row in the product view.
+    let units = map ? marks.reduce((sum, m) => sum + (m.label.visible ? m.wide + gap : 0), 0) : 0;
+    const scale = map ? Math.min(0.13, (right - bounds.left) / (Math.max(1, units) * projection[0])) : camera.aspect > 1 ? 0.17 : 0.24;
+    for (let i = marks.length - 1; i >= 0; i--) {
+      const mark = marks[i];
+      const { label, offset, beam } = mark;
+      const at = point.copy(label.position).applyMatrix4(camera.matrixWorldInverse);
+      const depth = -at.z;
+      const size = boards ? boards(label.position) * 1.12 : Math.max(0, depth) * scale;
+      label.scale.set(size, (size * 150) / 512, 1);
+      if (depth <= camera.near || !label.visible) {
+        offset.setScalar(0);
+        beam.scale.y = mark.rise * 1.15;
+        beam.quaternion.identity();
+        continue;
       }
-      const climb = (y - board.y) / board.up;
-      // not out of the picture, and not where it is seen from right above
-      mark.climb = climb > 0 && climb < HIGHEST && y + board.high < 0.98 ? climb : 0;
-      board.top = board.y + mark.climb * board.up + board.high;
-    });
+      at.applyMatrix4(camera.projectionMatrix);
+      const px = projection[0] / depth, py = projection[5] / depth;
+      const width = label.scale.x / 1.12;
+      const x = at.x + (boards ? mark.aside * width * px / 2 : 0);
+      const y = at.y;
+      const w = (boards ? width * 1.3 : label.scale.x * (mark.wide + gap)) * px;
+      const h = (boards ? width * 1.04 : label.scale.y * 1.15) * py;
+      const board = { x, y, w, h };
+      if (map) {
+        // Read the dates from left to right, keeping the newest at its tower.
+        units -= mark.wide + gap;
+        const left = bounds.left + units * scale * projection[0];
+        board.x = THREE.MathUtils.clamp(x, left + w / 2, right - w / 2);
+        right = board.x - w / 2;
+      } else {
+        fitBoard(board, packed, bounds);
+        packed.push(board);
+      }
+      point.copy(across).multiplyScalar((board.x - x) / px).addScaledVector(up, (board.y - y) / py);
+      offset.lerp(point, mix);
+      label.position.add(offset);
+      point.subVectors(label.position, beam.position);
+      beam.scale.y = point.length() * 1.15;
+      beam.quaternion.setFromUnitVectors(vertical, point.normalize());
+    }
   }
 
   // the light that runs from the tower to the screen
@@ -222,25 +239,24 @@ export function createBirths({ products, font, clock, street, calm }) {
     },
 
     /** `until` is the last day that has come: later ones are not lit yet.
-     * bare: a faint light and no plates; ceiling: what is higher in the picture, from -1 to 1, is under the name
-     * of the author; boards: how wide the screen is that hangs over a plate; roofs: the towers are moving, that high they are */
-    update({ mix, stop, camera, boards, hidden, bare, ceiling = 9, roofs, until = Infinity }) {
+     * bare: a faint light and no plates; bounds: room between the navigation, head and card;
+     * boards: how wide the screen is that hangs over a plate; roofs: the towers are moving, that high they are */
+    update({ mix, stop, camera, boards, hidden, bare, bounds, roofs, until = Infinity }) {
       const city = stop.kind === "activity";
       const map = !street && stop.kind === "product"; // the city from above, with a product in front
       lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       const line = map ? point.copy(row).applyMatrix4(lens).y : 0;
       // whichever way the visitor turns the city, two neighbours hang away from each other
       const turned = Math.min(1, Math.max(-1, camera.matrixWorld.elements[0] * 4));
-      if (boards) climb(boards, camera, turned);
+
       marks.forEach((mark, i) => {
         const own = stop.kind === "product" && stop.product === i;
         const come = mark.tower <= until && !hidden;
         const placed = mark.low > 0;
         if (placed) {
-          mark.rise += ((boards ? MAST + mark.climb : map ? Math.max(1.5, upTo(line, mark.roof)) : mark.low) - mark.rise) * mix;
+          mark.rise += ((boards ? MAST : map ? Math.max(1.5, upTo(line, mark.roof)) : mark.low) - mark.rise) * mix;
           mark.aside += ((boards ? mark.side * turned : 0) - mark.aside) * mix;
-          mark.beam.scale.y = mark.rise * 1.15;
-          mark.label.position.y = mark.roof.y + mark.rise;
+          mark.label.position.copy(mark.roof).y += mark.rise;
           mark.beam.position.y = roofs && mark.tower >= 0 ? roofs[mark.tower] : mark.roof.y;
         }
         mark.lone.visible = placed && mark.tower < 0 && !hidden;
@@ -248,18 +264,12 @@ export function createBirths({ products, font, clock, street, calm }) {
         mark.uLight.value += (to - mark.uLight.value) * mix;
         mark.beam.visible = mark.ripple.visible = mark.uLight.value > 0.002;
         const { label } = mark;
-        const under = point.copy(label.position).project(camera).y < ceiling + (label.visible ? 0.03 : 0);
-        const seen = come && !bare && under && (city || (map && !own)) ? 1 : 0;
+        const seen = come && !bare && (city || (map && !own)) ? 1 : 0;
         label.material.opacity += (seen - label.material.opacity) * mix;
         label.visible = label.material.opacity > 0.02;
-        // the same size near and far, or the oldest could not be read
-        const size = boards ? boards(label.position) * 1.12 : camera.position.distanceTo(label.position) * (map ? 0.13 : camera.aspect > 1 ? 0.17 : 0.24);
-        label.scale.set(size, (size * 150) / 512, 1);
-        // from above two plates of the same weeks step aside from each other
-        const near = (other) => other && Math.abs(other.roof.x - mark.roof.x) < size;
-        const aside = !map ? 0.5 - (mark.aside * mark.wide) / 2 : near(marks[i + 1]) ? 0.95 : near(marks[i - 1]) ? 0.35 : 0.5;
-        label.center.x += (aside - label.center.x) * mix;
+        label.center.x = 0.5 - mark.aside * mark.wide / 2;
       });
+      arrange(camera, boards, map, bounds, mix);
       run.uLight.value += ((stop.kind === "product" ? look.cable : 0) - run.uLight.value) * mix;
     },
   };

@@ -156,7 +156,7 @@ export function city(t, year) {
 
 <nav class="stations" aria-label="${esc(t.navLabel)}">
   ${["identity", PRODUCTS[0].id, "activity"].map((id, i) => `<a href="#${id}"><span aria-hidden="true">0${i + 1}</span> ${esc(t.stations[i])}</a>`).join("\n  ")}
-  <p class="keys" aria-hidden="true">${t.keys.map(([key, what]) => `<span><b>${esc(key)}</b> ${esc(what)}</span>`).join(" ")}</p>
+  <p class="keys" aria-hidden="true">${t.keys.map(([key, what]) => `<span><b>${esc(fill(key, { n: PRODUCTS.length }))}</b> ${esc(what)}</span>`).join(" ")}</p>
 </nav>
 
 <footer class="foot"><ul class="contacts" aria-label="${esc(t.identity.contacts)}">${contacts}</ul></footer>

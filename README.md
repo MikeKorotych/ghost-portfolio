@@ -3,7 +3,7 @@
 # 公 — Ghost Portfolio
 
 **A neon city that grows out of my GitHub year.
-Five products, one face made of code, one phosphor colour.**
+Seven products, one face made of code, one phosphor colour.**
 
 [**▶ Enter the city**](https://korotych-portfolio-tau.vercel.app/en/)
 

@@ -1,7 +1,8 @@
 // What the city does for the product in front of the visitor: it plays a game of
 // memory, draws a voice, has its picture taken, sits through an outage, stands in
-// a storm. An act says for every day how tall its tower is, how much of its light
-// is left, and how hot it burns; between the acts the city is just the year.
+// a storm, counts down a quota or beats like a heart. An act says for every day
+// how tall its tower is, how much of its light is left, and how hot it burns.
+// Between the acts the city is just the year.
 import * as THREE from "three";
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -21,6 +22,39 @@ const now = (t, dt, moment) => t >= moment && t - dt < moment;
 // Every act gets the stage and returns { time, step(t, dt) }. In a step it calls
 // stage.set(i, height, light, heat) for the towers it wants to be different.
 const ACTS = {
+  /** Seven gauges drain at different rates, then refill at the reset. */
+  quota(stage) {
+    const time = 5;
+    return {
+      time,
+      step(t) {
+        const whole = hold(t, time);
+        const reset = smoothstep(t, 3.6, 4.2);
+        stage.each((i, week, day, own) => {
+          const left = lerp(1 - smoothstep(t, 0.4, 2.5 + day * 0.48), 1, reset);
+          const level = clamp(left * stage.weeks - week, 0, 1);
+          stage.set(i, lerp(own, stage.peak * (0.03 + level * 0.34), whole), lerp(1, 0.18 + level, whole), whole * level * (1 - left));
+        });
+      },
+    };
+  },
+
+  /** A double beat travels across the year. */
+  pulse(stage) {
+    const time = 5;
+    return {
+      time,
+      step(t) {
+        const whole = hold(t, time);
+        stage.each((i, week, day, own) => {
+          const phase = (t + 2 - week * 0.032) % 1;
+          const beat = whole * (lit(phase, 0.04, 0.09) + 0.55 * lit(phase - 0.24, 0.03, 0.08));
+          stage.set(i, own + beat * stage.peak * 0.3, 1 + beat, beat * 0.65);
+        });
+      },
+    };
+  },
+
   /** Squares light up one after another, and the city repeats them from memory. */
   memory(stage) {
     const cells = [];
@@ -148,7 +182,7 @@ const ACTS = {
 };
 
 /** Which act belongs to which product; a product without one leaves the city alone. */
-export const PLAYS = { "brain-trainer": "memory", sayful: "voice", brocallory: "photo", svitlo: "outage", molfary: "storm" };
+export const PLAYS = { "brain-trainer": "memory", sayful: "voice", brocallory: "photo", svitlo: "outage", molfary: "storm", zapas: "quota", puls: "pulse" };
 
 /**
  * @param weeks   how many there are

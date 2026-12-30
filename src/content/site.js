@@ -78,6 +78,32 @@ export const PRODUCTS = [
     buttons: [{ label: "play", os: "any", href: "https://molfary.vercel.app/" }],
     shots: { uk: ["molfary-1", "molfary-3", "molfary-2", "molfary-4"] },
   },
+  {
+    id: "zapas",
+    key: "zapas",
+    accent: "#ffaf28",
+    born: "2026-12-25",
+    icon: "/art/icons/zapas.webp",
+    url: "https://github.com/MikeKorotych/zapas",
+    buttons: [
+      { label: "mac", os: "mac", href: "https://github.com/MikeKorotych/zapas/releases/latest" },
+      { label: "github", os: "any", href: "https://github.com/MikeKorotych/zapas" },
+    ],
+    shots: { uk: ["zapas-uk-1", "zapas-uk-2"], en: ["zapas-en-1", "zapas-en-2"] },
+  },
+  {
+    id: "puls",
+    key: "puls",
+    accent: "#73dace",
+    born: "2026-12-25",
+    icon: "/art/icons/puls.webp",
+    url: "https://github.com/MikeKorotych/puls",
+    buttons: [
+      { label: "mac", os: "mac", href: "https://github.com/MikeKorotych/puls/releases/latest" },
+      { label: "github", os: "any", href: "https://github.com/MikeKorotych/puls" },
+    ],
+    shots: { uk: ["puls-uk-1", "puls-uk-2"], en: ["puls-en-1", "puls-en-2"] },
+  },
 ];
 
 export const CONTACTS = [

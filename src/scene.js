@@ -511,7 +511,10 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     const under = SCREEN.h / 2 + 0.16;
     if (street) {
       const to = spots[i].at.clone().add(v(0, -under, 0));
-      return births.lay(i, { to, before: to.clone().add(v(0, -2.4, 0)), thick: 0.03 });
+      // When the tower is beside the poster, lead the cable below its screenshots.
+      const { roof } = births.marks[i];
+      const leave = Math.abs(roof.x - to.x) < SCREEN.w ? roof.clone().setY(to.y - 3) : undefined;
+      return births.lay(i, { to, leave, before: to.clone().add(v(0, -2.4, 0)), thick: 0.03 });
     }
     const to = skySpot(i).addScaledVector(SKY.up, -under * knobs.aboveSize);
     births.lay(i, { to, before: to.clone().addScaledVector(SKY.up, -4), leave: births.marks[i].roof.clone().add(v(0, 4, 0)), thick: 0.05 });
@@ -978,6 +981,8 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
     if (view === VIEWS.above) return SKY.points(knobs.aboveSize);
     const points = cornersOf(view.box);
     if (stop.kind === "activity" && view !== VIEWS.site && extra.site && live) points.push(...site.claims().map((point) => point.add(v(towerX(count - 1), 0, CITY.z + towerZ(6)))));
+    // The first product may stand just before the year, behind the street camera.
+    if (street && view === VIEWS.activity && !guest && births.group.visible) points.push(births.marks[0].roof);
     if (view === VIEWS.site || !hanging() || !births.group.visible) return points;
     // the screens over the city, as they will stand in this view
     const turn = degToRad(view.theta);
@@ -1133,11 +1138,13 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
   };
   /** How high a line of the page lies in the picture, from -1 to 1. */
   const heightOf = (y) => ((1 - (2 * y) / innerHeight) * bend(0, 0.5 - y / innerHeight)) / reach();
+  const widthOf = (x) => ((2 * x / innerWidth - 1) * bend(x / innerWidth - 0.5, 0)) / reach();
   const plateAt = (x, y) => {
     if (!births.group.visible) return -1;
     aim(x, y);
     const plates = births.marks.map((mark) => mark.label).filter((label) => label.material.opacity > 0.4);
-    const plate = ray.intersectObjects(plates, false)[0]?.object;
+    // Transparent padding around a short name must not steal its neighbour’s click.
+    const plate = ray.intersectObjects(plates, false).find(({ uv, object }) => Math.abs(uv.x - 0.5) <= births.marks[object.userData.index].wide / 2)?.object;
     if (!plate) return -1;
     // a screen that stands nearer covers it
     const { index } = plate.userData;
@@ -1475,7 +1482,7 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
         panel.group.scale.setScalar(knobs.aboveSize * lerp(0.04, 1, panel.rise) * panel.hover);
       } else if (panel.place === "map") {
         const { label, aside } = births.marks[i];
-        const size = boardSize(label.position);
+        const size = hanging() ? label.scale.x / (1.12 * BOARD.w) : boardSize(label.position);
         panel.group.quaternion.copy(camera.quaternion);
         corner.set(0, 1, 0).applyQuaternion(camera.quaternion);
         side.set(1, 0, 0).applyQuaternion(camera.quaternion);
@@ -1544,7 +1551,16 @@ export function createWorld({ canvas, products, font, calm, touch, layout, month
         for (let i = 0; i < count; i++) city.act.setXY(i, acts.light[i], acts.heat[i]);
         city.act.needsUpdate = true;
       }
-      births.update({ mix: mix(dt, 4), stop, camera, boards: hanging() ? (at) => BOARD.w * boardSize(at) : null, hidden: guest, bare: near, ceiling: street ? heightOf(free.top + 75) : 9, roofs: playing ? acts.height : null, until: play ? play.day : Infinity });
+      births.update({
+        mix: mix(dt, 4), stop, camera, hidden: guest, bare: near,
+        boards: hanging() ? (at) => BOARD.w * boardSize(at) : null,
+        bounds: {
+          left: widthOf(free.left + 5), right: widthOf(free.left + free.width - 5),
+          bottom: heightOf(free.top + free.height - 5), top: heightOf(free.top + 5),
+        },
+        roofs: playing ? acts.height : null,
+        until: play ? play.day : Infinity,
+      });
       buildToday(dt);
       const dated = map && extra.runner && run.time;
       run.moving += (((dated || play || pointed !== null) && run.going ? 1 : 0) - run.moving) * mix(dt, run.going ? 14 : 4);
