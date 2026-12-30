@@ -63,6 +63,7 @@ export const PRODUCTS = [
     phone: true,
     buttons: [
       { label: "ios", os: "ios", href: "https://apps.apple.com/app/id6846397101" },
+      { label: "android", os: "android", href: "https://play.google.com/store/apps/details?id=com.mikekorotych.svitlo" },
       { label: "mac", os: "mac", href: "https://svitlo-mac.vercel.app/" },
     ],
     shots: { uk: ["svitlo-1", "svitlo-2", "svitlo-3", "svitlo-4"] },

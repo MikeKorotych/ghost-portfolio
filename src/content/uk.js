@@ -122,10 +122,10 @@ export default {
     },
     svitlo: {
       name: "Світло",
-      tag: "Графік відключень · iOS + Mac",
+      tag: "Графік відключень · iOS + Android + Mac",
       hook: ["Є світло?", "Знай наперед."],
       line: "Графік відключень твоєї черги, відлік до вимкнення та нагадування.",
-      facts: ["iPhone, Apple Watch, Mac", "Android — у закритому тесті", "Незалежний застосунок, дані з відкритих джерел"],
+      facts: ["iPhone, Android, Apple Watch, Mac", "Незалежний застосунок, дані з відкритих джерел"],
     },
     sayful: {
       name: "Sayful",

@@ -122,10 +122,10 @@ export default {
     },
     svitlo: {
       name: "Svitlo",
-      tag: "Outage schedule · iOS + Mac",
+      tag: "Outage schedule · iOS + Android + Mac",
       hook: ["Lights out?", "Know it first."],
       line: "Means “light”. Power cut schedules for Ukraine, with a countdown and reminders.",
-      facts: ["iPhone, Apple Watch, Mac", "Android is in closed testing", "In Ukrainian", "Independent app, open data sources"],
+      facts: ["iPhone, Android, Apple Watch, Mac", "In Ukrainian", "Independent app, open data sources"],
     },
     sayful: {
       name: "Sayful",
